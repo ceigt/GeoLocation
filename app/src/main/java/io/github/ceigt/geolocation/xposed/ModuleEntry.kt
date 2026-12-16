@@ -54,6 +54,7 @@ class ModuleEntry : XposedModule() {
         LocationUtil.targetPackageName = param.packageName
 
         if (param.packageName == PHONE_PACKAGE) {
+            if (!SystemHookSupport.supports(Build.VERSION.SDK_INT)) return
             // System-hook mode must also cover tower-derived positioning. App-level hooks do not
             // belong in the phone process, so install only the dedicated telephony identity guard.
             isolateHook({ log(Log.WARN, TAG, "Phone Services adapters unavailable: ${it.javaClass.simpleName}") }) {

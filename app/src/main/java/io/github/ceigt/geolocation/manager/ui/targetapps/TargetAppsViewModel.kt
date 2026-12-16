@@ -39,7 +39,11 @@ data class TargetAppItem(
     val isPending: Boolean = false,
     val isRelaunching: Boolean = false,
     val coordinateSystem: CoordinateSystem = CoordinateSystem.WGS84
-)
+) {
+    val canRelaunch: Boolean get() = isSelected && !isSystemApp && !isScopeOnly &&
+        packageName !in io.github.ceigt.geolocation.data.SYSTEM_HOOK_PACKAGES &&
+        packageName != MANAGER_APP_PACKAGE_NAME && RootCommands.validPackage(packageName)
+}
 
 data class TargetAppsUiState(
     val apps: List<TargetAppItem> = emptyList(),
@@ -188,37 +192,39 @@ class TargetAppsViewModel(application: Application) : AndroidViewModel(applicati
      * it again. Requires the user to grant root (su); failures (e.g. denied prompt) are reported.
      */
     fun relaunchApp(packageName: String) {
-        if (!RootCommands.validPackage(packageName) || _uiState.value.apps.none { it.packageName == packageName }) return
-        if (_uiState.value.apps.any { it.packageName == packageName && it.isScopeOnly }) return
-        if (_uiState.value.relaunchingPackages.contains(packageName)) return
-        val label = _uiState.value.apps.firstOrNull { it.packageName == packageName }?.label ?: packageName
-
+        val app = _uiState.value.apps.firstOrNull { it.packageName == packageName } ?: return
+        if (!app.canRelaunch || app.isRelaunching) return
+        val label = app.label
         setRelaunching(packageName, true)
         viewModelScope.launch {
-            // Probing su both verifies root and triggers the manager's grant prompt if it was
-            // never requested before. A denied prompt / missing su binary returns false.
-            val hasRoot = withContext(Dispatchers.IO) { hasRootAccess() }
-            if (!hasRoot) {
-                setRelaunching(packageName, false)
-                _events.tryEmit(TargetAppsEvent.RootRequired)
-                return@launch
-            }
-
-            val killed = withContext(Dispatchers.IO) { RootCommands.forceStop(packageName) }
-            if (!killed) {
-                setRelaunching(packageName, false)
-                _events.tryEmit(TargetAppsEvent.RelaunchFailed(label))
-                return@launch
-            }
-
-            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            setRelaunching(packageName, false)
-            if (launchIntent != null) {
-                getApplication<Application>().startActivity(launchIntent)
+            try {
+                val launchIntent = withContext(Dispatchers.IO) {
+                    val intent = packageManager.getLaunchIntentForPackage(packageName)
+                    val activity = intent?.resolveActivityInfo(packageManager, 0)
+                    val systemFlags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+                    intent?.takeIf { activity != null && activity.packageName == packageName &&
+                        activity.exported && activity.enabled && activity.applicationInfo.flags and systemFlags == 0 }
+                } ?: run {
+                    _events.tryEmit(TargetAppsEvent.RelaunchFailed(label))
+                    return@launch
+                }
+                if (!withContext(Dispatchers.IO) { hasRootAccess() }) {
+                    _events.tryEmit(TargetAppsEvent.RootRequired)
+                    return@launch
+                }
+                if (packageName !in _uiState.value.selectedPackages ||
+                    !withContext(Dispatchers.IO) { RootCommands.forceStop(packageName) }) {
+                    _events.tryEmit(TargetAppsEvent.RelaunchFailed(label))
+                    return@launch
+                }
+                getApplication<Application>().startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 _events.tryEmit(TargetAppsEvent.Relaunched(label))
-            } else {
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
                 _events.tryEmit(TargetAppsEvent.RelaunchFailed(label))
+            } finally {
+                setRelaunching(packageName, false)
             }
         }
     }

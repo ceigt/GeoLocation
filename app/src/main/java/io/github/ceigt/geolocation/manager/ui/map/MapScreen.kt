@@ -1,10 +1,7 @@
 package io.github.ceigt.geolocation.manager.ui.map
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
+import io.github.ceigt.geolocation.manager.ui.openExternalLink
 import android.widget.ImageView
-import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
@@ -143,8 +140,7 @@ fun MapScreen(
     val locationMode by settingsViewModel.locationMode.collectAsStateWithLifecycle()
     val baiduMapAk by settingsViewModel.baiduMapAk.collectAsStateWithLifecycle()
     val mapProvider by settingsViewModel.mapProvider.collectAsStateWithLifecycle()
-    val amapWebKey by settingsViewModel.amapWebKey.collectAsStateWithLifecycle()
-    val amapSecurityCode by settingsViewModel.amapSecurityCode.collectAsStateWithLifecycle()
+    val amapCredentials by settingsViewModel.amapCredentials.collectAsStateWithLifecycle()
     val googleMapsApiKey by settingsViewModel.googleMapsApiKey.collectAsStateWithLifecycle()
     val isPlaying = uiState.isPlaying
     val isFabClickable = uiState.isFabClickable
@@ -199,8 +195,8 @@ fun MapScreen(
                     mapViewModel = mapViewModel,
                     mapProvider = mapProvider,
                     baiduMapAk = baiduMapAk,
-                    amapWebKey = amapWebKey,
-                    amapSecurityCode = amapSecurityCode,
+                    amapWebKey = amapCredentials.webKey,
+                    amapSecurityCode = amapCredentials.securityCode,
                     googleMapsApiKey = googleMapsApiKey,
                     onMapInteraction = {
                         dismissSearch()
@@ -249,13 +245,9 @@ fun MapScreen(
                     onOpenTargetApps = { showTargetAppsSheet = true },
                     onOpenSettings = { showSettingsSheet = true },
                     onClearLocation = { mapViewModel.updateClickedLocation(null) },
-                    clearLocationEnabled = isFabClickable,
+                    clearLocationEnabled = uiState.lastClickedLocation != null,
                     onShowSponsor = { showSponsorSheet = true },
-                    onOpenTelegram = {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM_CHANNEL_URL))
-                        )
-                    },
+                    onOpenTelegram = { context.openExternalLink(TELEGRAM_CHANNEL_URL) },
                     onShowAbout = { showAboutDialog = true },
                     onDismissSearch = dismissSearch,
                     modifier = Modifier
@@ -371,7 +363,6 @@ fun MapScreen(
                 onAddFavorite = { name, address, latitude, longitude ->
                     val favorite = FavoriteLocation(name, latitude, longitude, address)
                     mapViewModel.addFavoriteLocation(favorite)
-                    mapViewModel.hideAddToFavoritesDialog()
                 }
             )
         }
@@ -1004,7 +995,8 @@ private fun AddToFavoritesBottomSheet(
         PrototypeField(fields.name.value, { mapViewModel.updateAddToFavoritesField("name", it) }, stringResource(R.string.field_name), fields.name.errorMessageRes)
         PrototypeField(fields.latitude.value, { mapViewModel.updateAddToFavoritesField("latitude", it) }, stringResource(R.string.field_latitude), fields.latitude.errorMessageRes)
         PrototypeField(fields.longitude.value, { mapViewModel.updateAddToFavoritesField("longitude", it) }, stringResource(R.string.field_longitude), fields.longitude.errorMessageRes)
-        PrototypePrimaryButton(stringResource(R.string.map_add_to_favorites)) {
+        if (uiState.favoriteSaveFailed) Text(stringResource(R.string.setting_save_failed), color = MaterialTheme.colorScheme.error)
+        PrototypePrimaryButton(stringResource(R.string.map_add_to_favorites), !uiState.savingFavorite) {
             mapViewModel.validateAndAddFavorite { name, latitude, longitude ->
                 onAddFavorite(name, uiState.selectedLocationAddress.orEmpty(), latitude, longitude)
             }
@@ -1100,11 +1092,7 @@ private fun GeoLocationSponsorSheet(onDismissRequest: () -> Unit) {
         )
         TextButton(
             onClick = {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(paymentUrl)))
-                } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(context, R.string.sponsor_open_failed, Toast.LENGTH_LONG).show()
-                }
+                context.openExternalLink(paymentUrl)
             },
             modifier = Modifier.fillMaxWidth().padding(top = 14.dp)
         ) {
@@ -1185,9 +1173,9 @@ private fun PrototypeField(
 }
 
 @Composable
-private fun PrototypePrimaryButton(label: String, onClick: () -> Unit) {
+private fun PrototypePrimaryButton(label: String, enabled: Boolean, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().height(52.dp).clickable(enabled = enabled, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = Color(0xFF237FE3),
         contentColor = Color.White,

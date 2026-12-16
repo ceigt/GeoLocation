@@ -14,6 +14,16 @@ class ControlReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "ControlReceiver"
 
+        internal fun setEnabled(context: Context, enabled: Boolean) {
+            val component = android.content.ComponentName(context, ControlReceiver::class.java)
+            val pm = context.packageManager
+            val state = if (enabled) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            val current = pm.getComponentEnabledSetting(component)
+            if (current == state || (!enabled && current == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)) return
+            pm.setComponentEnabledSetting(component, state, android.content.pm.PackageManager.DONT_KILL_APP)
+        }
+
         const val ACTION_START = "io.github.ceigt.geolocation.action.START"
         const val ACTION_STOP = "io.github.ceigt.geolocation.action.STOP"
         const val ACTION_SET_LOCATION = "io.github.ceigt.geolocation.action.SET_LOCATION"

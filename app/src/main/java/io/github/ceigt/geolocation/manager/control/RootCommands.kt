@@ -12,9 +12,6 @@ internal object RootCommands {
 
     fun hasRoot(): Boolean = run("test \"\$(id -u)\" = 0")
 
-    fun enableMockLocation(packageName: String): Boolean =
-        validPackage(packageName) && run("appops set '$packageName' android:mock_location allow")
-
     private fun run(command: String): Boolean {
         var process: Process? = null
         return try {

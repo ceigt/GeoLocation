@@ -61,6 +61,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -482,7 +486,7 @@ private fun TargetAppRow(
                 }
             }
 
-            if (app.isSelected && !app.isScopeOnly) {
+            if (app.canRelaunch) {
                 if (app.isRelaunching) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
@@ -528,11 +532,12 @@ private fun AppIcon(
     label: String
 ) {
     val context = LocalContext.current
-    val iconBitmap = remember(packageName) {
-        runCatching {
-            context.packageManager.getApplicationIcon(packageName).toBitmap()
-        }.getOrNull()
-    }
+    val size = with(LocalDensity.current) { 44.dp.roundToPx().coerceAtLeast(1) }
+    val iconBitmap = produceState<android.graphics.Bitmap?>(null, packageName, size) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { context.packageManager.getApplicationIcon(packageName).toBitmap(size, size) }.getOrNull()
+        }
+    }.value
 
     if (iconBitmap != null) {
         Image(

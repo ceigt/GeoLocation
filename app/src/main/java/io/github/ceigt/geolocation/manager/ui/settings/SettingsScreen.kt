@@ -3,10 +3,6 @@ package io.github.ceigt.geolocation.manager.ui.settings
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -82,7 +78,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.MapProvider
-import io.github.ceigt.geolocation.manager.control.ControlReceiver
+import io.github.ceigt.geolocation.manager.ui.openExternalLink
 import io.github.ceigt.geolocation.manager.localization.LanguageOption
 import io.github.ceigt.geolocation.manager.localization.LocaleController
 import io.github.ceigt.geolocation.manager.map.WebMapCache
@@ -254,6 +250,7 @@ fun SettingsScreen(
     val scrollState = rememberScrollState()
     val allSettings = SettingDefinitions.getSettings(settingsViewModel)
     val failedSaveRevision by settingsViewModel.failedSaveRevision.collectAsState()
+    val amapCredentials by settingsViewModel.amapCredentials.collectAsState()
     val categories = SettingDefinitions.getCategories()
     val selectedLanguage = LanguageOption.fromTag(settingsViewModel.languageTag.collectAsState().value)
 
@@ -378,10 +375,7 @@ fun SettingsScreen(
                             title = stringResource(R.string.setting_external_broadcast_title),
                             description = stringResource(R.string.setting_external_broadcast_description),
                             checked = settingsViewModel.enableBroadcastControl.collectAsState().value,
-                            onCheckedChange = { newValue ->
-                                settingsViewModel.setEnableBroadcastControl(newValue)
-                                setControlReceiverEnabled(context, newValue)
-                            }
+                            onCheckedChange = settingsViewModel::setEnableBroadcastControl
                         )
                     }
                 }
@@ -416,14 +410,11 @@ fun SettingsScreen(
                         provider = settingsViewModel.mapProvider.collectAsState().value,
                         onProviderSelected = settingsViewModel::setMapProvider,
                         baiduMapAk = settingsViewModel.baiduMapAk.collectAsState().value,
-                        amapWebKey = settingsViewModel.amapWebKey.collectAsState().value,
-                        amapSecurityCode = settingsViewModel.amapSecurityCode.collectAsState().value,
+                        amapWebKey = amapCredentials.webKey,
+                        amapSecurityCode = amapCredentials.securityCode,
                         googleMapsApiKey = settingsViewModel.googleMapsApiKey.collectAsState().value,
                         onSaveBaidu = settingsViewModel::setBaiduMapAk,
-                        onSaveAmap = { key, code ->
-                            settingsViewModel.setAmapWebKey(key)
-                            settingsViewModel.setAmapSecurityCode(code)
-                        },
+                        onSaveAmap = settingsViewModel::setAmapCredentials,
                         onSaveGoogle = settingsViewModel::setGoogleMapsApiKey,
                         onSaved = {
                             cacheScope.launch {
@@ -534,6 +525,7 @@ fun SettingsBottomSheet(
     val scrollState = rememberScrollState()
     val allSettings = SettingDefinitions.getSettings(settingsViewModel)
     val failedSaveRevision by settingsViewModel.failedSaveRevision.collectAsState()
+    val amapCredentials by settingsViewModel.amapCredentials.collectAsState()
     val categories = SettingDefinitions.getCategories()
     val selectedLanguage = LanguageOption.fromTag(settingsViewModel.languageTag.collectAsState().value)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -636,10 +628,7 @@ fun SettingsBottomSheet(
                         title = stringResource(R.string.setting_external_broadcast_title),
                         description = stringResource(R.string.setting_external_broadcast_description),
                         checked = settingsViewModel.enableBroadcastControl.collectAsState().value,
-                        onCheckedChange = { enabled ->
-                            settingsViewModel.setEnableBroadcastControl(enabled)
-                            setControlReceiverEnabled(context, enabled)
-                        }
+                        onCheckedChange = settingsViewModel::setEnableBroadcastControl
                     )
                 }
                 SettingsSheetSection(stringResource(R.string.category_location_mode)) {
@@ -653,14 +642,11 @@ fun SettingsBottomSheet(
                         provider = settingsViewModel.mapProvider.collectAsState().value,
                         onProviderSelected = settingsViewModel::setMapProvider,
                         baiduMapAk = settingsViewModel.baiduMapAk.collectAsState().value,
-                        amapWebKey = settingsViewModel.amapWebKey.collectAsState().value,
-                        amapSecurityCode = settingsViewModel.amapSecurityCode.collectAsState().value,
+                        amapWebKey = amapCredentials.webKey,
+                        amapSecurityCode = amapCredentials.securityCode,
                         googleMapsApiKey = settingsViewModel.googleMapsApiKey.collectAsState().value,
                         onSaveBaidu = settingsViewModel::setBaiduMapAk,
-                        onSaveAmap = { key, code ->
-                            settingsViewModel.setAmapWebKey(key)
-                            settingsViewModel.setAmapSecurityCode(code)
-                        },
+                        onSaveAmap = settingsViewModel::setAmapCredentials,
                         onSaveGoogle = settingsViewModel::setGoogleMapsApiKey,
                         onSaved = {
                             cacheScope.launch {
@@ -889,7 +875,7 @@ private fun BaiduMapAkSetting(
                 modifier = Modifier
                     .padding(start = Dimensions.SPACING_SMALL)
                     .clickable {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BAIDU_AK_CONSOLE_URL)))
+                    context.openExternalLink(BAIDU_AK_CONSOLE_URL)
                 }
             )
         }
@@ -966,7 +952,7 @@ private fun AmapCredentialSetting(
                 draftSecurityCode = it
             }
         ),
-        onOpenConsole = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AMAP_CONSOLE_URL))) },
+        onOpenConsole = { context.openExternalLink(AMAP_CONSOLE_URL) },
         onSave = {
             onSave(draftKey.trim(), draftSecurityCode.trim())
             onSaved()
@@ -991,7 +977,7 @@ private fun GoogleCredentialSetting(
             }
         ),
         onOpenConsole = {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GOOGLE_MAPS_CONSOLE_URL)))
+            context.openExternalLink(GOOGLE_MAPS_CONSOLE_URL)
         },
         onSave = {
             onSave(draftKey.trim())
@@ -1170,20 +1156,6 @@ private fun LanguageSettingItem(
             }
         }
     }
-}
-
-private fun setControlReceiverEnabled(context: android.content.Context, enabled: Boolean) {
-    val component = ComponentName(context, ControlReceiver::class.java)
-    val newState = if (enabled) {
-        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-    } else {
-        PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-    }
-    context.packageManager.setComponentEnabledSetting(
-        component,
-        newState,
-        PackageManager.DONT_KILL_APP
-    )
 }
 
 @Composable

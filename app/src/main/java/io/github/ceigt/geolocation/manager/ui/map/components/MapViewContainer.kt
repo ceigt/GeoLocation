@@ -285,9 +285,7 @@ private fun HandleMapCommands(
             val location = getLastKnownDeviceLocation(context)
             if (location != null) {
                 mapViewModel.updateUserLocation(location.point)
-                // Keep the selected simulation point in sync with the user's current position,
-                // using the same WGS-84 selection path as a map tap or manual coordinate entry.
-                mapViewModel.updateClickedLocation(location.point)
+                // Center the camera without changing the selected simulation point.
                 val displayPoint = provider.fromWgs84(location.point)
                 controller.showUserLocation(displayPoint, location.accuracy)
                 controller.center(displayPoint, DEFAULT_MAP_ZOOM)
@@ -606,6 +604,9 @@ private fun parseReverseGeocodeResult(payload: String): ReverseGeocodeDisplay = 
     )
 }.getOrDefault(ReverseGeocodeDisplay(null, null))
 
+internal fun isUsableDeviceFix(mock: Boolean, timestamp: Long, now: Long): Boolean =
+    !mock && timestamp > 0L && now >= timestamp && now - timestamp <= 120_000_000_000L
+
 private fun getLastKnownDeviceLocation(context: Context): DeviceLocation? {
     val granted = ContextCompat.checkSelfPermission(
         context,
@@ -623,7 +624,13 @@ private fun getLastKnownDeviceLocation(context: Context): DeviceLocation? {
         .mapNotNull { provider ->
             runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()
         }
-        .maxByOrNull(Location::getTime)
+        .filter { fix ->
+            @Suppress("DEPRECATION")
+            val mock = if (android.os.Build.VERSION.SDK_INT >= 31) fix.isMock else fix.isFromMockProvider
+            isUsableDeviceFix(mock, fix.elapsedRealtimeNanos, android.os.SystemClock.elapsedRealtimeNanos()) &&
+                fix.latitude in -90.0..90.0 && fix.longitude in -180.0..180.0
+        }
+        .maxByOrNull { it.elapsedRealtimeNanos }
         ?: return null
 
     return DeviceLocation(

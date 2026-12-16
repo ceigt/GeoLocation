@@ -49,6 +49,11 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
         super.onCreate()
         XposedServiceHelper.registerListener(this)   // exactly once
         applicationScope.launch {
+            try {
+                PreferencesRepository(this@App).reconcileControlReceiver()
+            } catch (error: Exception) {
+                Log.w(TAG, "Control receiver state unavailable", error)
+            }
             CredentialStore.migratePlaintext(getSharedPreferences(SHARED_PREFS_FILE, MODE_PRIVATE))
         }
     }

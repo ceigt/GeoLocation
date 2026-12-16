@@ -1,6 +1,7 @@
 package io.github.ceigt.geolocation.manager.ui.map
 
 import android.app.Application
+import io.github.ceigt.geolocation.data.SystemHookSupport
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -79,6 +80,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     data class MapUiState(
         val isPlaying: Boolean = false,
         val isStarting: Boolean = false,
+        val savingFavorite: Boolean = false,
+        val favoriteSaveFailed: Boolean = false,
+        val systemBlocked: Boolean = false,
         val mockFailed: Boolean = false,
         val hookStatus: String? = null,
         val lastClickedLocation: GeoPoint? = null,
@@ -100,7 +104,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val showMapQuotaDialog: Boolean = false,
     ) {
         val isFabClickable: Boolean
-            get() = lastClickedLocation != null
+            get() = isPlaying || isStarting || (lastClickedLocation != null && !systemBlocked)
     }
 
     // Private mutable state
@@ -135,7 +139,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     requested -> getApplication<Application>().getString(R.string.hook_status_unverified)
                     else -> null
                 }
-            }.collectLatest { status -> _uiState.update { it.copy(hookStatus = status) } }
+            }.combine(preferencesRepository.getEnableSystemHooksFlow()) { message, system ->
+                val blocked = SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, system)
+                blocked to (if (blocked) getApplication<Application>().getString(R.string.system_hooks_unsupported_version) else message)
+            }.collectLatest { (blocked, status) ->
+                _uiState.update { it.copy(hookStatus = status, systemBlocked = blocked) }
+            }
         }
         viewModelScope.launch {
             // Load initial isPlaying state
@@ -147,6 +156,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     else service != null && !pending
                 Triple(requested && ready, requested && !ready,
                     mock && status == MockLocationService.Companion.RuntimeState.ERROR)
+            }.combine(preferencesRepository.getEnableSystemHooksFlow()) { state, system ->
+                if (SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, system))
+                    Triple(false, state.first || state.second, state.third)
+                else state
             }.collectLatest { (playing, starting, failed) ->
                 _uiState.update { it.copy(isPlaying = playing, isStarting = starting, mockFailed = failed) }
             }
@@ -218,9 +231,23 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addFavoriteLocation(favoriteLocation: FavoriteLocation) {
-        writer.enqueue {
-            preferencesRepository.addFavorite(favoriteLocation)
+        val draft = _uiState.value.addToFavoritesState
+        if (_uiState.value.savingFavorite) return
+        _uiState.update { it.copy(savingFavorite = true, favoriteSaveFailed = false) }
+        val accepted = writer.enqueue {
+            try {
+                preferencesRepository.addFavorite(favoriteLocation)
+                _uiState.update {
+                    if (it.addToFavoritesState !== draft) it.copy(savingFavorite = false)
+                    else it.copy(savingFavorite = false, addToFavoritesDialogState = DialogState.Hidden,
+                        addToFavoritesState = FavoritesInputState())
+                }
+            } catch (failure: Exception) {
+                _uiState.update { it.copy(savingFavorite = false, favoriteSaveFailed = it.addToFavoritesState === draft) }
+                throw failure
+            }
         }
+        if (!accepted) _uiState.update { it.copy(savingFavorite = false, favoriteSaveFailed = true) }
     }
 
     // Update specific fields in the FavoritesInputState
@@ -394,6 +421,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             val poiName = state.selectedLocationPoiTitle.orEmpty()
             state.copy(
                 addToFavoritesDialogState = DialogState.Visible,
+                favoriteSaveFailed = false,
                 addToFavoritesState = state.addToFavoritesState.copy(
                     name = InputFieldState(value = poiName)
                 )

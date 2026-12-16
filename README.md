@@ -104,7 +104,7 @@ GeoLocation 支持地图选点、地点搜索、位置收藏和位置参数配�
 
 日常构建优先使用 [GitHub Actions](https://github.com/ceigt/GeoLocation/actions/workflows/verify.yml)。向 `main` 或 `fixes/**` 分支推送后，会运行单元测试、Release Lint 和 APK 构建，也可在 Actions 页面手动触发。成功后可下载 APK 和验证报告，附件保留 14 天。
 
-**云端附件中的 Release APK 未签名，签名后才能安装。** 普通用户请使用 Releases 中已经正式签名的 APK。维护者可在本机使用现有证书签名，无需重新编译；私钥和地图凭据不应提交到仓库。
+仓库维护者向 `fixes/signed` 或 `main` 推送时，验证通过后由独立任务生成正式签名的 `signed-apk-<提交哈希>` 附件及校验文件。普通构建附件中的 Release APK 仍未签名。测试包不会自动发布到 Releases。
 
 <details>
 <summary>本地构建</summary>
@@ -151,6 +151,6 @@ It offers Application Hook, System Hook and Mock Provider modes; Baidu, AMap and
 
 Android 11+ is required. Hook modes require Root and an LSPosed implementation supporting **libxposed API 101**. System adapters are enabled only on Android 12–16 and affect third-party location paths globally. Mock Provider requires authorization in Android Developer Options and remains marked as mock location by Android. Compatibility varies by device and app.
 
-Download signed APKs from [Releases](https://github.com/ceigt/GeoLocation/releases/latest). CI artifacts are unsigned and need signing before installation. External control is disabled by default and requires a same-signed companion app; see the [control interface](docs/EXTERNAL_CONTROL.md).
+Download signed APKs from [Releases](https://github.com/ceigt/GeoLocation/releases/latest). Only the signed-apk artifact contains an installable release build. External control is disabled by default and requires a same-signed companion app; see the [control interface](docs/EXTERNAL_CONTROL.md).
 
 Use only on your own devices or in explicitly authorized test environments. Preserve [LICENSE](LICENSE) and [NOTICE](NOTICE) when redistributing.

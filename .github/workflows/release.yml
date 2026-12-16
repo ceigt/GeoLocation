@@ -84,10 +84,16 @@ jobs:
 
   sign-and-upload:
     needs: build
+    if: github.repository == 'ceigt/GeoLocation' && github.actor == 'ceigt' && github.ref == 'refs/heads/main'
+    environment: android-signing
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
       - name: Download verified build artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -108,15 +114,18 @@ jobs:
               exit 1
             fi
           done
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > geolocation-release.jks
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/geolocation.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset KEYSTORE_BASE64
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
-            --ks geolocation-release.jks \
-            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --ks "$key" \
+            --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" \
-            --key-pass "pass:$KEY_PASSWORD" \
+            --key-pass env:KEY_PASSWORD \
             --out "GeoLocation-${{ needs.build.outputs.version }}.apk" \
             staging/unsigned.apk
-          rm -f geolocation-release.jks
 
       - name: Verify release signature and build type
         env:

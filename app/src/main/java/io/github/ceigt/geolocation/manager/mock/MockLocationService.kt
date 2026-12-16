@@ -31,7 +31,6 @@ import io.github.ceigt.geolocation.data.KEY_USE_ACCURACY
 import io.github.ceigt.geolocation.data.SHARED_PREFS_FILE
 import io.github.ceigt.geolocation.data.model.LastClickedLocation
 import java.util.concurrent.TimeUnit
-import io.github.ceigt.geolocation.manager.control.RootCommands
 import io.github.ceigt.geolocation.data.repository.PreferenceSync
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,7 +43,6 @@ class MockLocationService : Service() {
     private lateinit var powerManager: PowerManager
     private lateinit var preferences: SharedPreferences
     @Volatile private var currentState = MockState(false, null, DEFAULT_MOCK_ACCURACY_METERS)
-    private var mockLocationRepairAttempted = false
     private val readyProviders = mutableSetOf<String>()
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, _ ->
         currentState = readState(prefs)
@@ -111,7 +109,6 @@ class MockLocationService : Service() {
                 handler.removeCallbacks(tick)
                 handler.post {
                     if (!destroyed && latestStartId == startId) {
-                        mockLocationRepairAttempted = false
                         tick.run()
                     }
                 }
@@ -155,15 +152,6 @@ class MockLocationService : Service() {
     }
 
     private fun pushMockLocation(state: MockState): Boolean {
-        if (pushMockLocationOnce(state)) return true
-
-        if (!mockLocationRepairAttempted && repairMockLocationAppOp()) {
-            return pushMockLocationOnce(state)
-        }
-        return false
-    }
-
-    private fun pushMockLocationOnce(state: MockState): Boolean {
         if (destroyed || !currentState.canSpoof) return false
         val point = state.location ?: return false
         val fix = MockFixFactory.create(point, state.accuracy, state.parameters)
@@ -180,13 +168,8 @@ class MockLocationService : Service() {
             }
         }
         // Reporting RUNNING after only one provider succeeds is misleading: clients pinned to the
-        // failed provider receive no fix. Treat a partial update as a failed tick and retry/repair.
+        // failed provider receive no fix. Treat a partial update as a failed tick. Only the user may grant mock-location access.
         return pushedProviders.size == TARGET_PROVIDERS.size
-    }
-
-    private fun repairMockLocationAppOp(): Boolean {
-        mockLocationRepairAttempted = true
-        return !destroyed && RootCommands.enableMockLocation(packageName)
     }
 
     @Suppress("DEPRECATION")
@@ -273,8 +256,19 @@ class MockLocationService : Service() {
         private fun recordFailure(context: Context) {
             runtimeState.value = RuntimeState.ERROR
             val prefs = context.getSharedPreferences(SHARED_PREFS_FILE, Context.MODE_PRIVATE)
-            PreferenceSync.edit(prefs, null) { putBoolean(KEY_IS_PLAYING, false) }
-            io.github.ceigt.geolocation.manager.App.requestSync()
+            // Never block the service main thread on disk or let a failed rollback prevent stopSelf.
+            worker.post {
+                try {
+                    synchronized(PreferenceSync) {
+                        if (runtimeState.value != RuntimeState.ERROR ||
+                            !prefs.getBoolean(KEY_ENABLE_MOCK_PROVIDER, false)) return@post
+                        PreferenceSync.edit(prefs, null) { putBoolean(KEY_IS_PLAYING, false) }
+                    }
+                    io.github.ceigt.geolocation.manager.App.requestSync()
+                } catch (error: Exception) {
+                    Log.e(TAG, "Could not persist the stopped state: ${error.javaClass.simpleName}")
+                }
+            }
         }
         private const val TAG = "MockLocationService"
         private const val ACTION_START = "io.github.ceigt.geolocation.action.MOCK_PROVIDER_START"

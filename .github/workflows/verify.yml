@@ -60,3 +60,77 @@ jobs:
             app/build/reports/lint-results-release.*
           if-no-files-found: ignore
           retention-days: 14
+
+  sign:
+    needs: verify
+    if: >-
+      github.repository == 'ceigt/GeoLocation' &&
+      github.actor == 'ceigt' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fixes/signed')
+    environment: android-signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: candidate-apks-${{ github.sha }}
+          path: staging
+      - name: Validate candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(staging/app/build/outputs/apk/release/GeoLocation-*.apk)
+          test "${#files[@]}" = 1
+          file="${files[0]}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          badging=$("$tools/aapt" dump badging "$file")
+          grep -q "^package: name='io.github.ceigt.geolocation' " <<< "$badging"
+          if grep -q 'application-debuggable' <<< "$badging"; then exit 1; fi
+          version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          echo "APK_NAME=GeoLocation-$version-release.apk" >> "$GITHUB_ENV"
+          mv "$file" staging/unsigned.apk
+          mkdir signed
+      - name: Sign verified APK with the existing release certificate
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.GEOLOCATION_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.GEOLOCATION_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.GEOLOCATION_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.GEOLOCATION_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/geolocation.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset KEYSTORE_BASE64
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+            --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "signed/$APK_NAME" staging/unsigned.apk
+      - name: Verify signature and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd signed
+          verification=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK_NAME")
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$verification")
+          test "$cert" = 26ffd7b501c54b76a7a39495105cf0f8e596a56f9fca88ec2111f230e19fb5f7
+          sha256sum "$APK_NAME" | tee "$APK_NAME.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-apk-${{ github.sha }}
+          path: |
+            signed/*.apk
+            signed/*.apk.sha256
+          if-no-files-found: error
+          retention-days: 14

@@ -145,12 +145,14 @@ object PreferencesUtil {
             DEFAULT_ENABLE_MOCK_PROVIDER
         )
         val point = parseLastClickedLocation(prefs.getString(KEY_LAST_CLICKED_LOCATION, null))
+        val systemRequested = prefs.getBoolean(KEY_ENABLE_SYSTEM_HOOKS, DEFAULT_ENABLE_SYSTEM_HOOKS)
+        val blocked = io.github.ceigt.geolocation.data.SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, systemRequested)
         val previousMode = cache.isPlaying && cache.enableSystemHooks
         cache = PreferencesSnapshot(
             // Mock Provider and Xposed replacement are mutually exclusive location sources.
             // Keeping installed interceptors inert also makes mode changes take effect without
             // restarting target apps that already have this module loaded.
-            isPlaying = prefs.getBoolean(KEY_IS_PLAYING, false) && !mockProviderEnabled && point != null,
+            isPlaying = prefs.getBoolean(KEY_IS_PLAYING, false) && !mockProviderEnabled && !blocked && point != null,
             lastClickedLocation = point,
             useAccuracy = prefs.getBoolean(KEY_USE_ACCURACY, DEFAULT_USE_ACCURACY),
             accuracy = readDouble(prefs, KEY_ACCURACY, DEFAULT_ACCURACY),
@@ -178,7 +180,7 @@ object PreferencesUtil {
                 KEY_HIDE_FAKE_LOCATION_TOAST,
                 DEFAULT_HIDE_FAKE_LOCATION_TOAST
             ),
-            enableSystemHooks = prefs.getBoolean(KEY_ENABLE_SYSTEM_HOOKS, DEFAULT_ENABLE_SYSTEM_HOOKS),
+            enableSystemHooks = systemRequested && !blocked,
             targetApps = parseTargetApps(prefs.getString(KEY_TARGET_APPS, null)),
             appCoordinateSystems = parseAppCoordinateSystems(
                 prefs.getString(KEY_APP_COORDINATE_SYSTEMS, null)

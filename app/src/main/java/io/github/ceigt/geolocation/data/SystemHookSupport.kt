@@ -5,5 +5,7 @@ object SystemHookSupport {
     const val MIN_SDK = 31
     const val MAX_SDK = 36
 
+    fun blocked(sdk: Int, systemRequested: Boolean) = systemRequested && !supports(sdk)
+
     fun supports(sdk: Int): Boolean = sdk in MIN_SDK..MAX_SDK
 }

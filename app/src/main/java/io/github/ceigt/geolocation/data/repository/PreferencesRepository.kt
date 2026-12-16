@@ -17,6 +17,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import io.github.ceigt.geolocation.manager.control.ControlReceiver
 
 /**
  * Manager state is durable locally. Hook settings are mirrored through PreferenceSync;
@@ -80,11 +84,14 @@ class PreferencesRepository(context: Context) {
     }
 
     private suspend fun editLocalChecked(key: String, action: SharedPreferences.Editor.() -> Unit) =
+        editLocalChecked(setOf(key), action)
+
+    private suspend fun editLocalChecked(keys: Set<String>, action: SharedPreferences.Editor.() -> Unit) =
         writeMutex.withLock {
             withContext(Dispatchers.IO) {
                 val previous = localPrefs.all
                 val editor = localPrefs.edit().apply(action)
-                commitOrRestore(localPrefs, editor, previous, setOf(key))
+                commitOrRestore(localPrefs, editor, previous, keys)
             }
         }
 
@@ -114,6 +121,7 @@ class PreferencesRepository(context: Context) {
         it.getBoolean(KEY_IS_PLAYING, false)
     }
     suspend fun saveIsPlaying(isPlaying: Boolean) {
+        if (isPlaying) check(!SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, getEnableSystemHooks()))
         if (isPlaying) require(getLastClickedLocation()?.let {
             it.latitude.isFinite() && it.longitude.isFinite() &&
                 it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
@@ -146,8 +154,8 @@ class PreferencesRepository(context: Context) {
         )
 
     suspend fun clearLastClickedLocation() {
-        editHookSetting { remove(KEY_LAST_CLICKED_LOCATION) }
-        saveIsPlaying(false)
+        editHookSetting { clearPointAndStop() }
+        MockLocationService.sync(appContext, false)
         Log.d(tag, "Cleared 'LastClickedLocation' and set 'IsPlaying' to false")
     }
 
@@ -265,7 +273,11 @@ class PreferencesRepository(context: Context) {
     /** Commit both mode flags together before reconciling the local provider service. */
     suspend fun saveLocationMode(mockProvider: Boolean, systemHooks: Boolean) {
         require(!(mockProvider && systemHooks))
+        require(!SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, systemHooks))
         editHookSetting {
+            if (SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, getEnableSystemHooks())) {
+                putBoolean(KEY_IS_PLAYING, false)
+            }
             putBoolean(KEY_ENABLE_MOCK_PROVIDER, mockProvider)
             putBoolean(KEY_ENABLE_SYSTEM_HOOKS, systemHooks)
         }
@@ -402,7 +414,23 @@ class PreferencesRepository(context: Context) {
 
     // region Broadcast Control (local)
     fun getEnableBroadcastControlFlow(): Flow<Boolean> = localFlow(KEY_ENABLE_BROADCAST_CONTROL) { it.getBoolean(KEY_ENABLE_BROADCAST_CONTROL, DEFAULT_ENABLE_BROADCAST_CONTROL) }
-    suspend fun saveEnableBroadcastControl(enable: Boolean) = editLocalChecked(KEY_ENABLE_BROADCAST_CONTROL) { putBoolean(KEY_ENABLE_BROADCAST_CONTROL, enable) }
+    suspend fun saveEnableBroadcastControl(enable: Boolean) = writeMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val previous = localPrefs.all
+            val key = KEY_ENABLE_BROADCAST_CONTROL
+            commitOrRestore(localPrefs, localPrefs.edit().putBoolean(key, enable), previous, setOf(key))
+            try {
+                ControlReceiver.setEnabled(appContext, enable)
+            } catch (failure: Exception) {
+                localPrefs.edit().putBoolean(key, previous[key] as? Boolean ?: false).commit()
+                throw failure
+            }
+        }
+    }
+
+    suspend fun reconcileControlReceiver() = writeMutex.withLock {
+        ControlReceiver.setEnabled(appContext, localPrefs.getBoolean(KEY_ENABLE_BROADCAST_CONTROL, false))
+    }
     // endregion
 
     // region Language (local; shared with LocaleController)
@@ -411,7 +439,18 @@ class PreferencesRepository(context: Context) {
     // endregion
 
     // region Baidu Map AK (local)
-    fun getBaiduMapAkFlow(): Flow<String> = localFlow(KEY_BAIDU_MAP_AK) {
+    // Preference listeners run on the main thread. Only enqueue an invalidation there.
+    private fun <T> credentials(vararg keys: String, read: (SharedPreferences) -> T): Flow<T> =
+        callbackFlow<Unit> {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == null || key in keys) trySend(Unit)
+            }
+            localPrefs.registerOnSharedPreferenceChangeListener(listener)
+            trySend(Unit)
+            awaitClose { localPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }.conflate().map { read(localPrefs) }.flowOn(Dispatchers.IO)
+
+    fun getBaiduMapAkFlow(): Flow<String> = credentials(KEY_BAIDU_MAP_AK) {
         CredentialStore.read(it, KEY_BAIDU_MAP_AK, DEFAULT_BAIDU_MAP_AK)
     }
 
@@ -428,23 +467,21 @@ class PreferencesRepository(context: Context) {
     suspend fun saveMapProvider(provider: MapProvider) =
         editLocalChecked(KEY_MAP_PROVIDER) { putString(KEY_MAP_PROVIDER, provider.storedValue) }
 
-    fun getAmapWebKeyFlow(): Flow<String> = localFlow(KEY_AMAP_WEB_KEY) {
-        CredentialStore.read(it, KEY_AMAP_WEB_KEY, DEFAULT_AMAP_WEB_KEY)
+    fun getAmapCredentialsFlow() = credentials(KEY_AMAP_WEB_KEY, KEY_AMAP_SECURITY_CODE) { prefs ->
+        val snapshot = prefs.all
+        AmapCredentials(
+            CredentialStore.readValue(snapshot[KEY_AMAP_WEB_KEY] as? String, KEY_AMAP_WEB_KEY),
+            CredentialStore.readValue(snapshot[KEY_AMAP_SECURITY_CODE] as? String, KEY_AMAP_SECURITY_CODE)
+        )
     }
 
-    suspend fun saveAmapWebKey(key: String) =
-        editLocalChecked(KEY_AMAP_WEB_KEY) { putString(KEY_AMAP_WEB_KEY, CredentialStore.encrypted(key.trim())) }
-
-    fun getAmapSecurityCodeFlow(): Flow<String> = localFlow(KEY_AMAP_SECURITY_CODE) {
-        CredentialStore.read(it, KEY_AMAP_SECURITY_CODE, DEFAULT_AMAP_SECURITY_CODE)
-    }
-
-    suspend fun saveAmapSecurityCode(code: String) =
-        editLocalChecked(KEY_AMAP_SECURITY_CODE) {
+    suspend fun saveAmapCredentials(key: String, code: String) =
+        editLocalChecked(setOf(KEY_AMAP_WEB_KEY, KEY_AMAP_SECURITY_CODE)) {
+            putString(KEY_AMAP_WEB_KEY, CredentialStore.encrypted(key.trim()))
             putString(KEY_AMAP_SECURITY_CODE, CredentialStore.encrypted(code.trim()))
         }
 
-    fun getGoogleMapsApiKeyFlow(): Flow<String> = localFlow(KEY_GOOGLE_MAPS_API_KEY) {
+    fun getGoogleMapsApiKeyFlow(): Flow<String> = credentials(KEY_GOOGLE_MAPS_API_KEY) {
         CredentialStore.read(it, KEY_GOOGLE_MAPS_API_KEY, DEFAULT_GOOGLE_MAPS_API_KEY)
     }
 
@@ -453,4 +490,11 @@ class PreferencesRepository(context: Context) {
             putString(KEY_GOOGLE_MAPS_API_KEY, CredentialStore.encrypted(key.trim()))
         }
     // endregion
+}
+
+class AmapCredentials(val webKey: String = "", val securityCode: String = "")
+
+internal fun SharedPreferences.Editor.clearPointAndStop() {
+    remove(KEY_LAST_CLICKED_LOCATION)
+    putBoolean(KEY_IS_PLAYING, false)
 }

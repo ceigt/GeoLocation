@@ -71,30 +71,16 @@ APK 必须使用你自己的正式签名。没有 `keystore.properties` 的本�
 
 ## GitHub Actions 自动构建
 
-日常测试版使用 “Verify changes”：推送到 `main` 或 `fixes/**` 分支即执行测试、Lint 和 APK 构建，也可手动选择分支运行。成功后的 `candidate-apks-<提交哈希>` 附件保留 14 天，包含未签名 Release APK 和设备测试客户端；验证报告单独保存。下载 Release APK 后使用现有正式证书在本机签名并校验证书指纹即可安装，签名不需要重新编译。这个流程不上传本机私钥或地图凭据，也不会创建公开 Release。
+使用「Verify changes」进行构建。普通候选构建和拉取请求不使用正式签名密钥。仓库所有者向 `fixes/signed` 或 `main` 推送或在这些分支上手动运行时，测试和 Lint 通过后，独立签名任务下载本次构建生成的 APK，核对包名、构建类型和签名证书，生成保留 14 天的 `signed-apk-<提交哈希>` 附件。附件包含可安装的 APK 和 SHA-256 文件，不会自动创建 Release。
 
-`.github/workflows/release.yml` 仅可手动触发，并向**已经创建的** GitHub Release 上传 APK。先在仓库 Settings → Secrets and variables → Actions 添加：
+在 GitHub 仓库 Settings → Environments 中将 `android-signing` 限制到上述两个分支，使用环境 Secrets 保存以下四项。不要把签名材料存入普通变量、工作流文件、构建产物或构建日志。保留离线备份，保护有权推送签名分支的账号，审核工作流变更。
 
-2.0 使用本机独立正式签名；本轮没有把私钥自动上传到 Actions。以下前四项为 CI 签名必需项，地图凭据均可留空，由安装者在设置中输入。缺少本地签名配置时，Release 构建保持未签名，不再使用 Debug 证书替代。
+- `GEOLOCATION_KEYSTORE_BASE64` 保存正式密钥库的 Base64 数据
+- `GEOLOCATION_KEYSTORE_PASSWORD` 保存密钥库口令
+- `GEOLOCATION_KEY_ALIAS` 保存密钥别名
+- `GEOLOCATION_KEY_PASSWORD` 保存密钥口令
 
-```text
-GEOLOCATION_KEYSTORE_BASE64
-GEOLOCATION_KEYSTORE_PASSWORD
-GEOLOCATION_KEY_ALIAS
-GEOLOCATION_KEY_PASSWORD
-GEOLOCATION_BAIDU_WEB_AK
-GEOLOCATION_AMAP_WEB_KEY
-GEOLOCATION_AMAP_SECURITY_CODE
-GEOLOCATION_GOOGLE_MAPS_API_KEY
-```
-
-`GEOLOCATION_KEYSTORE_BASE64` 是 JKS 文件的 Base64 内容。PowerShell 示例：
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\geolocation-release.jks")) | Set-Clipboard
-```
-
-创建 GitHub Release 草稿后，在 Actions 中运行 “Build and attach release APK”，输入同一标签，例如 `10000-1.0.0`。工作流会校验标签与版本号映射，执行单元测试、Release Lint、构建及正式签名指纹校验，然后上传到草稿。已经公开的 Release 和同名附件不会被覆盖。完成实机验证后再发布草稿。签名和地图配置只写入临时构建环境，不会写回仓库。
+测试通过后，再单独决定是否发布。手动执行「Build and attach release APK」时，从 `main` 运行，指定已经存在的版本标签，上传目标必须是草稿。地图凭据由用户在设备上配置。
 
 ## 提交 LSPosed 模块仓库
 

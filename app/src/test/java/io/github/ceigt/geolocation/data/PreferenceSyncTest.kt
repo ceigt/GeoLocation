@@ -2,6 +2,8 @@ package io.github.ceigt.geolocation.data
 
 import android.content.SharedPreferences
 import io.github.ceigt.geolocation.data.repository.PreferenceSync
+import io.github.ceigt.geolocation.data.repository.clearPointAndStop
+import io.github.ceigt.geolocation.data.repository.commitOrRestore
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -85,6 +87,48 @@ class PreferenceSyncTest {
         PreferenceSync.flush(local, remote)
         assertFalse(remote.contains(KEY_LAST_CLICKED_LOCATION))
         assertFalse(local.contains(PreferenceSync.PENDING))
+    }
+
+    @Test fun clearAndStopAreMirroredTogetherAfterReconnect() {
+        val local = MemoryPreferences()
+        val remote = MemoryPreferences()
+        PreferenceSync.edit(local, remote) {
+            putString(KEY_LAST_CLICKED_LOCATION, "point")
+            putBoolean(KEY_IS_PLAYING, true)
+        }
+        PreferenceSync.edit(local, null) { clearPointAndStop() }
+        PreferenceSync.bind(local, remote)
+        for (prefs in listOf(local, remote)) {
+            assertFalse(prefs.contains(KEY_LAST_CLICKED_LOCATION))
+            assertFalse(prefs.getBoolean(KEY_IS_PLAYING, true))
+        }
+    }
+
+    @Test fun diskFailurePreservesBothPointAndRunningState() {
+        val local = MemoryPreferences()
+        local.edit().putString(KEY_LAST_CLICKED_LOCATION, "point").putBoolean(KEY_IS_PLAYING, true).commit()
+        local.rejectWrites = true
+        local.updateMemoryOnFailure = true
+        assertThrows(IllegalStateException::class.java) {
+            PreferenceSync.edit(local, null) { clearPointAndStop() }
+        }
+        assertEquals("point", local.getString(KEY_LAST_CLICKED_LOCATION, null))
+        assertTrue(local.getBoolean(KEY_IS_PLAYING, false))
+        assertFalse(local.contains(PreferenceSync.PENDING))
+    }
+
+    @Test fun failedCredentialWriteRestoresBothValues() {
+        val prefs = MemoryPreferences()
+        prefs.edit().putString(KEY_AMAP_WEB_KEY, "old").putString(KEY_AMAP_SECURITY_CODE, "oldCode").commit()
+        val previous = prefs.all
+        prefs.rejectWrites = true
+        prefs.updateMemoryOnFailure = true
+        assertThrows(IllegalStateException::class.java) {
+            commitOrRestore(prefs, prefs.edit().putString(KEY_AMAP_WEB_KEY, "new")
+                .putString(KEY_AMAP_SECURITY_CODE, "newCode"), previous,
+                setOf(KEY_AMAP_WEB_KEY, KEY_AMAP_SECURITY_CODE))
+        }
+        assertEquals(previous, prefs.all)
     }
 
     private class MemoryPreferences : SharedPreferences {

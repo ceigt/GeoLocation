@@ -255,21 +255,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val mapProvider: StateFlow<MapProvider> = preferencesRepository.getMapProviderFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, MapProvider.BAIDU)
 
-    private val _amapWebKeyPreference = Preference(
-        DEFAULT_AMAP_WEB_KEY,
-        preferencesRepository.getAmapWebKeyFlow(),
-        preferencesRepository::saveAmapWebKey,
-        viewModelScope
+    val amapCredentials = preferencesRepository.getAmapCredentialsFlow().stateIn(
+        viewModelScope, SharingStarted.Eagerly, io.github.ceigt.geolocation.data.repository.AmapCredentials()
     )
-    val amapWebKey: StateFlow<String> = _amapWebKeyPreference.state
-
-    private val _amapSecurityCodePreference = Preference(
-        DEFAULT_AMAP_SECURITY_CODE,
-        preferencesRepository.getAmapSecurityCodeFlow(),
-        preferencesRepository::saveAmapSecurityCode,
-        viewModelScope
-    )
-    val amapSecurityCode: StateFlow<String> = _amapSecurityCodePreference.state
 
     private val _googleMapsApiKeyPreference = Preference(
         DEFAULT_GOOGLE_MAPS_API_KEY,
@@ -303,8 +291,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setMapProvider(value: MapProvider) = enqueueSave {
         preferencesRepository.saveMapProvider(value)
     }
-    fun setAmapWebKey(value: String) = _amapWebKeyPreference.setValue(value.trim())
-    fun setAmapSecurityCode(value: String) = _amapSecurityCodePreference.setValue(value.trim())
+    fun setAmapCredentials(key: String, code: String) = enqueueSave {
+        preferencesRepository.saveAmapCredentials(key, code)
+    }
     fun setGoogleMapsApiKey(value: String) = _googleMapsApiKeyPreference.setValue(value.trim())
 
     private val modeSelection = LatestSelection<LocationMode>(
