@@ -1,4 +1,4 @@
-package io.github.ceigt.geolocation.manager.ui.settings
+package io.github.ceigt.geolocation.manager.playback
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

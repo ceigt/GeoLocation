@@ -1,14 +1,17 @@
-package io.github.ceigt.geolocation.manager.ui.map
+package io.github.ceigt.geolocation.manager.playback
 
 import androidx.annotation.StringRes
 import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.SystemHookSupport
 import io.github.ceigt.geolocation.data.repository.PlaybackSettings
-import io.github.ceigt.geolocation.manager.mock.MockLocationService.Companion.RuntimeState
+
+internal enum class RuntimeState { STOPPED, STARTING, RUNNING, ERROR }
 
 internal enum class PlaybackPhase { IDLE, WAITING, RUNNING }
 
 internal data class PlaybackStatus(
+    val mode: LocationMode,
+    val moduleUnavailable: Boolean,
     val phase: PlaybackPhase,
     val blocked: Boolean,
     val mockFailed: Boolean,
@@ -38,5 +41,12 @@ internal fun PlaybackSettings.status(
         requested -> R.string.hook_status_unverified
         else -> null
     }
-    return PlaybackStatus(phase, blocked, mock && provider == RuntimeState.ERROR, message)
+    return PlaybackStatus(
+        mode = resolveLocationMode(mock, system),
+        moduleUnavailable = !mock && !connected,
+        phase = phase,
+        blocked = blocked,
+        mockFailed = mock && provider == RuntimeState.ERROR,
+        message = message
+    )
 }

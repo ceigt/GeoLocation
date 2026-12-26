@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import io.github.ceigt.geolocation.data.repository.PreferencesRepository
+import io.github.ceigt.geolocation.manager.App
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,16 +44,15 @@ class ControlReceiver : BroadcastReceiver() {
         val preferences = context.getSharedPreferences(io.github.ceigt.geolocation.data.SHARED_PREFS_FILE, Context.MODE_PRIVATE)
         if (!preferences.getBoolean(io.github.ceigt.geolocation.data.KEY_ENABLE_BROADCAST_CONTROL, false)) return
         val action = intent.action ?: return
+        val app = context.applicationContext as? App ?: return
         val pendingResult = goAsync()
-        val appContext = context.applicationContext
-        val repository = PreferencesRepository(appContext)
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 when (action) {
-                    ACTION_START -> handleStart(intent, repository)
-                    ACTION_STOP -> repository.saveIsPlaying(false)
-                    ACTION_SET_LOCATION -> handleSetLocation(intent, repository)
+                    ACTION_START -> handleStart(intent, app)
+                    ACTION_STOP -> app.playback.setPlaying(false)
+                    ACTION_SET_LOCATION -> handleSetLocation(intent, app)
                     else -> Log.w(TAG, "Unknown action: $action")
                 }
             } catch (e: Exception) {
@@ -64,31 +63,31 @@ class ControlReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun handleStart(intent: Intent, repository: PreferencesRepository) {
+    private suspend fun handleStart(intent: Intent, app: App) {
         if (intent.hasExtra(EXTRA_LATITUDE) && intent.hasExtra(EXTRA_LONGITUDE)) {
             val coords = parseCoordinates(intent)
             if (coords == null) return
-            repository.saveLastClickedLocation(coords.first, coords.second)
+            app.playback.selectPoint(coords.first, coords.second)
         }
-        repository.saveIsPlaying(true)
+        app.playback.setPlaying(true)
     }
 
-    private suspend fun handleSetLocation(intent: Intent, repository: PreferencesRepository) {
+    private suspend fun handleSetLocation(intent: Intent, app: App) {
         val coords = parseCoordinates(intent) ?: return
-        repository.saveLastClickedLocation(coords.first, coords.second)
+        app.playback.selectPoint(coords.first, coords.second)
 
         if (intent.hasExtra(EXTRA_ACCURACY)) {
             val accuracy = intent.getFloatExtra(EXTRA_ACCURACY, Float.NaN)
             if (accuracy.isFinite() && accuracy >= 0f && accuracy <= ACCURACY_MAX_METERS) {
-                repository.saveUseAccuracy(true)
-                repository.saveAccuracy(accuracy.toDouble())
+                app.preferences.saveUseAccuracy(true)
+                app.preferences.saveAccuracy(accuracy.toDouble())
             } else {
                 Log.w(TAG, "Ignoring out-of-range accuracy: $accuracy")
             }
         }
 
         if (intent.getBooleanExtra(EXTRA_START, false)) {
-            repository.saveIsPlaying(true)
+            app.playback.setPlaying(true)
         }
     }
 

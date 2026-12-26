@@ -1,10 +1,9 @@
-package io.github.ceigt.geolocation.manager.ui.map
+package io.github.ceigt.geolocation.manager.playback
 
 import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.*
 import io.github.ceigt.geolocation.data.repository.PlaybackSettings
 import io.github.ceigt.geolocation.data.repository.PreferenceSync
-import io.github.ceigt.geolocation.manager.mock.MockLocationService.Companion.RuntimeState
 import org.junit.Assert.*
 import org.junit.Test
 

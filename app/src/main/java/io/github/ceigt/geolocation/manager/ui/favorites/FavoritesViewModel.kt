@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.ceigt.geolocation.data.model.FavoriteLocation
-import io.github.ceigt.geolocation.data.repository.PreferencesRepository
+import io.github.ceigt.geolocation.manager.App
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -13,7 +13,8 @@ import kotlinx.coroutines.CancellationException
 
 class FavoritesViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val preferencesRepository = PreferencesRepository(application)
+    private val app = application as App
+    private val preferencesRepository = app.preferences
 
     private val _favorites = MutableStateFlow<List<FavoriteLocation>>(emptyList())
     val favorites: StateFlow<List<FavoriteLocation>> get() = _favorites
@@ -35,7 +36,7 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectFavorite(favorite: FavoriteLocation, onSaved: () -> Unit = {}) {
         write {
-            preferencesRepository.saveLastClickedLocation(favorite.latitude, favorite.longitude)
+            app.playback.selectPoint(favorite.latitude, favorite.longitude)
             onSaved()
         }
     }

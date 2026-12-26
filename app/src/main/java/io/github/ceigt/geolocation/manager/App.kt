@@ -1,13 +1,16 @@
 package io.github.ceigt.geolocation.manager
 
 import android.app.Application
-import android.content.SharedPreferences
+import android.os.Build
+import io.github.ceigt.geolocation.manager.control.BroadcastControl
+import io.github.ceigt.geolocation.manager.control.ControlReceiver
+import io.github.ceigt.geolocation.manager.mock.MockLocationService
+import io.github.ceigt.geolocation.manager.playback.PlaybackCoordinator
+import io.github.ceigt.geolocation.manager.playback.status
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import android.util.Log
-import io.github.ceigt.geolocation.data.JsonCodec
-import io.github.ceigt.geolocation.data.DEFAULT_ENABLE_MOCK_PROVIDER
-import io.github.ceigt.geolocation.data.KEY_ENABLE_MOCK_PROVIDER
-import io.github.ceigt.geolocation.data.KEY_ENABLE_SYSTEM_HOOKS
-import io.github.ceigt.geolocation.data.KEY_TARGET_APPS
 import io.github.ceigt.geolocation.data.REMOTE_PREFS_GROUP
 import io.github.ceigt.geolocation.data.SHARED_PREFS_FILE
 import io.github.ceigt.geolocation.data.applicationHookTargets
@@ -45,12 +48,31 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
         val service: XposedService? get() = _serviceState.value   // keep existing callers working
     }
 
+    private val local by lazy { getSharedPreferences(SHARED_PREFS_FILE, MODE_PRIVATE) }
+    internal val preferences by lazy {
+        PreferencesRepository(local, { service?.getRemotePreferences(REMOTE_PREFS_GROUP) }, { requestSync() })
+    }
+    internal val broadcastControl by lazy { BroadcastControl(local) { ControlReceiver.setEnabled(this, it) } }
+    internal val playback by lazy {
+        PlaybackCoordinator(preferences, Build.VERSION.SDK_INT) { MockLocationService.sync(this, it) }
+    }
+    internal val playbackState by lazy {
+        val sdk = Build.VERSION.SDK_INT
+        val initial = preferences.currentPlayback().status(
+            sdk, service != null, syncError.value, MockLocationService.state.value
+        )
+        combine(preferences.playbackSettings(), serviceState, syncError, MockLocationService.state) {
+                settings, bound, failed, provider ->
+            settings.status(sdk, bound != null, failed, provider)
+        }.stateIn(applicationScope, SharingStarted.WhileSubscribed(5_000), initial)
+    }
+
     override fun onCreate() {
         super.onCreate()
         XposedServiceHelper.registerListener(this)   // exactly once
         applicationScope.launch {
             try {
-                PreferencesRepository(this@App).reconcileControlReceiver()
+                broadcastControl.reconcileControlReceiver()
             } catch (error: Exception) {
                 Log.w(TAG, "Control receiver state unavailable", error)
             }
@@ -69,7 +91,6 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
             var retryDelay = 1000L
             while (isActive && generation == serviceGeneration.get()) {
                 try {
-                    val local = getSharedPreferences(SHARED_PREFS_FILE, MODE_PRIVATE)
                     val remote = service.getRemotePreferences(REMOTE_PREFS_GROUP)
                     if (!imported) {
                         PreferenceSync.bind(local, remote)
@@ -115,6 +136,6 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
 
     private suspend fun syncScopeToRemotePreferences(service: XposedService) {
         val targetPackages = applicationHookTargets(service.scope).toSet()
-        if (App.service === service) PreferencesRepository(this@App).saveTargetApps(targetPackages)
+        if (App.service === service) preferences.targets.saveTargetApps(targetPackages)
     }
 }

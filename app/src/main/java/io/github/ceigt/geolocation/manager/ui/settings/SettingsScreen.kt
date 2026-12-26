@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.ceigt.geolocation.R
+import io.github.ceigt.geolocation.manager.playback.LocationMode
 import io.github.ceigt.geolocation.manager.localization.LanguageOption
 import io.github.ceigt.geolocation.manager.localization.LocaleController
 import io.github.ceigt.geolocation.manager.map.WebMapCache

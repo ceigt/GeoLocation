@@ -8,14 +8,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.model.FavoriteLocation
-import io.github.ceigt.geolocation.data.repository.PreferencesRepository
+import io.github.ceigt.geolocation.manager.App
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import io.github.ceigt.geolocation.manager.mock.MockLocationService
-import io.github.ceigt.geolocation.manager.App
+import io.github.ceigt.geolocation.manager.playback.PlaybackPhase
 
 /**
  * Sealed classes to represent different dialog states
@@ -44,7 +43,8 @@ data class PlaceSearchResult(
  * ViewModel for the Map screen that manages map-related state and operations.
  */
 class MapViewModel(application: Application) : AndroidViewModel(application) {
-    private val preferencesRepository = PreferencesRepository(application)
+    private val app = application as App
+    private val preferencesRepository = app.preferences
     private var activeSearchQuery: String? = null
     private var placeSearchTimeoutJob: Job? = null
     private var activeReverseLocation: GeoPoint? = null
@@ -55,7 +55,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val _saveError = MutableStateFlow(false)
     val saveError = _saveError.asStateFlow()
     fun clearSaveError() { _saveError.value = false }
-    private val writer = io.github.ceigt.geolocation.manager.ui.settings.SettingsWriter { error ->
+    private val writer = io.github.ceigt.geolocation.manager.SettingsWriter { error ->
         android.util.Log.e("MapViewModel", "Map save failed: ${error.javaClass.simpleName}")
         _saveError.value = true
     }
@@ -83,6 +83,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val savingFavorite: Boolean = false,
         val favoriteSaveFailed: Boolean = false,
         val systemBlocked: Boolean = false,
+        val moduleUnavailable: Boolean = false,
         val mockFailed: Boolean = false,
         val hookStatus: String? = null,
         val lastClickedLocation: GeoPoint? = null,
@@ -131,16 +132,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            combine(
-                preferencesRepository.playbackSettings(), App.serviceState,
-                App.syncError, MockLocationService.state
-            ) { settings, service, failed, provider ->
-                settings.status(android.os.Build.VERSION.SDK_INT, service != null, failed, provider)
-            }.distinctUntilChanged().collect { status ->
+            app.playbackState.collect { status ->
                 val message = status.message?.let { getApplication<Application>().getString(it) }
                 _uiState.update {
                     it.copy(
                         hookStatus = message,
+                        moduleUnavailable = status.moduleUnavailable,
                         systemBlocked = status.blocked,
                         isPlaying = status.phase == PlaybackPhase.RUNNING,
                         isStarting = status.phase == PlaybackPhase.WAITING,
@@ -174,9 +171,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         if (!pendingToggle.compareAndSet(false, true)) return
         val accepted = writer.enqueue {
             try {
-                val start = !preferencesRepository.getIsPlaying()
-                preferencesRepository.saveIsPlaying(start)
-                if (!start || !preferencesRepository.getEnableMockProvider()) {
+                val saved = app.playback.toggle()
+                val start = saved.requested
+                if (!start || !saved.mock) {
                     _playbackNotice.tryEmit(
                         if (start) R.string.simulation_request_submitted else R.string.toast_unset_fake_location
                     )
@@ -219,8 +216,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         // The preference flow publishes the selected point only after the save succeeds.
         writer.enqueue {
             geoPoint?.let {
-                preferencesRepository.saveLastClickedLocation(it.latitude, it.longitude)
-            } ?: preferencesRepository.clearLastClickedLocation()
+                app.playback.selectPoint(it.latitude, it.longitude)
+            } ?: app.playback.clearPoint()
         }
     }
 

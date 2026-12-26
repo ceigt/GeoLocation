@@ -1,19 +1,14 @@
 package io.github.ceigt.geolocation.data.repository
 
-import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import io.github.ceigt.geolocation.data.*
 import io.github.ceigt.geolocation.data.model.LastClickedLocation
-import io.github.ceigt.geolocation.manager.App
-import io.github.ceigt.geolocation.manager.mock.MockLocationService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
-import io.github.ceigt.geolocation.manager.control.ControlReceiver
 
 /**
  * Manager state is durable locally. Hook settings are mirrored through PreferenceSync;
@@ -22,28 +17,25 @@ import io.github.ceigt.geolocation.manager.control.ControlReceiver
  * Doubles are encoded as raw long bits because [SharedPreferences] has no putDouble,
  * keeping read/write symmetry with the hook-side PreferencesUtil.
  */
-class PreferencesRepository(context: Context) {
-    private companion object {
-        val appCoordinateMutex = Mutex()
-    }
+class PreferencesRepository internal constructor(
+    private val localPrefs: SharedPreferences,
+    private val remote: () -> SharedPreferences? = { null },
+    private val requestSync: () -> Unit = {}
+) {
     private val tag = "PreferencesRepository"
-
-    private val appContext = context.applicationContext
-
-    private val localPrefs: SharedPreferences =
-        appContext.getSharedPreferences(SHARED_PREFS_FILE, Context.MODE_PRIVATE)
 
     private val local = LocalPreferences(localPrefs)
     internal val favorites = FavoritesRepository(local)
     internal val maps = MapPreferences(local)
+    internal val targets = TargetPreferences(local, ::editHookSetting)
 
     // region Write helpers
 
     private suspend fun editHookSetting(action: SharedPreferences.Editor.() -> Unit) = LocalPreferences.writeMutex.withLock {
         withContext(Dispatchers.IO) {
-            val shared = runCatching { App.service?.getRemotePreferences(REMOTE_PREFS_GROUP) }.getOrNull()
+            val shared = runCatching { remote() }.getOrNull()
             PreferenceSync.edit(localPrefs, shared, action)
-            App.requestSync()
+            requestSync()
         }
     }
 
@@ -73,16 +65,11 @@ class PreferencesRepository(context: Context) {
         KEY_IS_PLAYING, KEY_ENABLE_MOCK_PROVIDER, KEY_ENABLE_SYSTEM_HOOKS, PreferenceSync.PENDING
     ) { PlaybackSettings.from(it.all) }
 
-    suspend fun saveIsPlaying(isPlaying: Boolean) {
-        if (isPlaying) check(!SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, getEnableSystemHooks()))
-        if (isPlaying) require(getLastClickedLocation()?.let {
-            it.latitude.isFinite() && it.longitude.isFinite() &&
-                it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
-        } == true) { "Select a valid location before starting simulation" }
-        editHookSetting { putBoolean(KEY_IS_PLAYING, isPlaying) }
-        MockLocationService.sync(appContext, isPlaying && getEnableMockProvider())
-    }
-    fun getIsPlaying(): Boolean = localPrefs.getBoolean(KEY_IS_PLAYING, false)
+    internal fun currentPlayback() = PlaybackSettings.from(localPrefs.all)
+
+    internal suspend fun setRequested(requested: Boolean) =
+        editHookSetting { putBoolean(KEY_IS_PLAYING, requested) }
+
     // endregion
 
     // region Last Clicked Location (hook-shared)
@@ -91,13 +78,10 @@ class PreferencesRepository(context: Context) {
             parseLastClickedLocation(it.getString(KEY_LAST_CLICKED_LOCATION, null))
         }
 
-    suspend fun saveLastClickedLocation(latitude: Double, longitude: Double) {
+    internal suspend fun saveLastClickedLocation(latitude: Double, longitude: Double) {
         require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0)
         val json = JsonCodec.encodeLocation(LastClickedLocation(latitude, longitude))
         editHookSetting { putString(KEY_LAST_CLICKED_LOCATION, json) }
-        if (getIsPlaying() && getEnableMockProvider()) {
-            MockLocationService.sync(appContext, true)
-        }
     }
 
     fun getLastClickedLocation(): LastClickedLocation? =
@@ -105,10 +89,8 @@ class PreferencesRepository(context: Context) {
             localPrefs.getString(KEY_LAST_CLICKED_LOCATION, null)
         )
 
-    suspend fun clearLastClickedLocation() {
+    internal suspend fun clearLastClickedLocation() {
         editHookSetting { clearPointAndStop() }
-        MockLocationService.sync(appContext, false)
-        Log.d(tag, "Cleared 'LastClickedLocation' and set 'IsPlaying' to false")
     }
 
     private fun parseLastClickedLocation(json: String?): LastClickedLocation? {
@@ -116,7 +98,7 @@ class PreferencesRepository(context: Context) {
         return try {
             JsonCodec.decodeLocation(json)
         } catch (e: Exception) {
-            Log.e(tag, "Error parsing LastClickedLocation: ${e.message}")
+            Log.e(tag, "Invalid saved point: " + e.javaClass.simpleName)
             null
         }
     }
@@ -203,137 +185,20 @@ class PreferencesRepository(context: Context) {
     fun getSpeedAccuracy(): Float = localPrefs.getFloat(KEY_SPEED_ACCURACY, DEFAULT_SPEED_ACCURACY)
     // endregion
 
-    // region Enable System-Level Hooks (hook-shared)
-    fun getEnableSystemHooksFlow(): Flow<Boolean> = local.observe(KEY_ENABLE_SYSTEM_HOOKS) { it.getBoolean(KEY_ENABLE_SYSTEM_HOOKS, DEFAULT_ENABLE_SYSTEM_HOOKS) }
-    suspend fun saveEnableSystemHooks(enabled: Boolean) = editHookSetting { putBoolean(KEY_ENABLE_SYSTEM_HOOKS, enabled) }
-    fun getEnableSystemHooks(): Boolean = localPrefs.getBoolean(KEY_ENABLE_SYSTEM_HOOKS, DEFAULT_ENABLE_SYSTEM_HOOKS)
-    // endregion
-
-    // region Mock Provider compatibility mode (local)
-    fun getEnableMockProviderFlow(): Flow<Boolean> = local.observe(KEY_ENABLE_MOCK_PROVIDER) {
-        it.getBoolean(KEY_ENABLE_MOCK_PROVIDER, DEFAULT_ENABLE_MOCK_PROVIDER)
-    }
-
-    /** Commit both mode flags together before reconciling the local provider service. */
-    suspend fun saveLocationMode(mockProvider: Boolean, systemHooks: Boolean) {
-        require(!(mockProvider && systemHooks))
-        require(!SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, systemHooks))
+    /** Both mode flags and any required stop must be in the same commit. */
+    internal suspend fun setMode(mock: Boolean, system: Boolean, stop: Boolean) {
+        require(!(mock && system))
         editHookSetting {
-            if (SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, getEnableSystemHooks())) {
-                putBoolean(KEY_IS_PLAYING, false)
-            }
-            putBoolean(KEY_ENABLE_MOCK_PROVIDER, mockProvider)
-            putBoolean(KEY_ENABLE_SYSTEM_HOOKS, systemHooks)
+            if (stop) putBoolean(KEY_IS_PLAYING, false)
+            putBoolean(KEY_ENABLE_MOCK_PROVIDER, mock)
+            putBoolean(KEY_ENABLE_SYSTEM_HOOKS, system)
         }
-        MockLocationService.sync(appContext, mockProvider && getIsPlaying())
     }
-
-    suspend fun saveEnableMockProvider(enabled: Boolean) {
-        // Mirror the selected mode so already-injected Xposed hooks can immediately become
-        // inert while Mock Provider is the active location source.
-        editHookSetting { putBoolean(KEY_ENABLE_MOCK_PROVIDER, enabled) }
-        val shouldRun = enabled && localPrefs.getBoolean(KEY_IS_PLAYING, false)
-        MockLocationService.sync(appContext, shouldRun)
-    }
-
-    fun getEnableMockProvider(): Boolean =
-        localPrefs.getBoolean(KEY_ENABLE_MOCK_PROVIDER, DEFAULT_ENABLE_MOCK_PROVIDER)
-    // endregion
 
     // region Hide Fake Location Toast (hook-shared)
     fun getHideFakeLocationToastFlow(): Flow<Boolean> = local.observe(KEY_HIDE_FAKE_LOCATION_TOAST) { it.getBoolean(KEY_HIDE_FAKE_LOCATION_TOAST, DEFAULT_HIDE_FAKE_LOCATION_TOAST) }
     suspend fun saveHideFakeLocationToast(hideFakeLocationToast: Boolean) = editHookSetting { putBoolean(KEY_HIDE_FAKE_LOCATION_TOAST, hideFakeLocationToast) }
     fun getHideFakeLocationToast(): Boolean = localPrefs.getBoolean(KEY_HIDE_FAKE_LOCATION_TOAST, DEFAULT_HIDE_FAKE_LOCATION_TOAST)
-    // endregion
-
-    // region Target Apps (hook-shared)
-    fun getTargetAppsFlow(): Flow<Set<String>> =
-        local.observe(KEY_TARGET_APPS) { parseTargetApps(it.getString(KEY_TARGET_APPS, null)) }
-
-    suspend fun saveTargetApps(packageNames: Set<String>) {
-        val normalized = packageNames
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
-        val json = JsonCodec.encodeStrings(normalized)
-        editHookSetting { putString(KEY_TARGET_APPS, json) }
-    }
-
-    private fun parseTargetApps(json: String?): Set<String> {
-        if (json.isNullOrBlank()) return emptySet()
-        return try {
-            JsonCodec.decodeStringSet(json)
-        } catch (e: Exception) {
-            Log.e(tag, "Error parsing target apps: ${e.message}")
-            emptySet()
-        }
-    }
-    // endregion
-
-    // region Per-app coordinate systems (hook-shared)
-    fun getAppCoordinateSystemsFlow(): Flow<Map<String, CoordinateSystem>> =
-        local.observe(KEY_APP_COORDINATE_SYSTEMS) {
-            parseAppCoordinateSystems(it.getString(KEY_APP_COORDINATE_SYSTEMS, null))
-        }
-
-    suspend fun saveAppCoordinateSystem(packageName: String, coordinateSystem: CoordinateSystem) {
-        appCoordinateMutex.withLock {
-            val updated = getAppCoordinateSystems().toMutableMap()
-            if (coordinateSystem == CoordinateSystem.WGS84) {
-                updated.remove(packageName)
-            } else {
-                updated[packageName] = coordinateSystem
-            }
-            editHookSetting {
-                putString(
-                    KEY_APP_COORDINATE_SYSTEMS,
-                    JsonCodec.encodeStringMap(updated.mapValues { it.value.name })
-                )
-            }
-        }
-    }
-
-    fun getAppCoordinateSystems(): Map<String, CoordinateSystem> =
-        parseAppCoordinateSystems(localPrefs.getString(KEY_APP_COORDINATE_SYSTEMS, null))
-
-    private fun parseAppCoordinateSystems(json: String?): Map<String, CoordinateSystem> {
-        if (json.isNullOrBlank()) return emptyMap()
-        return runCatching {
-            JsonCodec.decodeStringMap(json).mapValues { CoordinateSystem.fromStored(it.value) }
-        }.onFailure {
-            Log.e(tag, "Error parsing app coordinate systems: ${it.message}")
-        }.getOrDefault(emptyMap())
-    }
-    // endregion
-
-    // region Target app list display (local)
-    fun getShowSystemAppsFlow(): Flow<Boolean> =
-        local.observe(KEY_SHOW_SYSTEM_APPS) { it.getBoolean(KEY_SHOW_SYSTEM_APPS, false) }
-
-    fun saveShowSystemApps(show: Boolean) {
-        editLocal { putBoolean(KEY_SHOW_SYSTEM_APPS, show) }
-    }
-    // endregion
-
-    // region Broadcast Control (local)
-    fun getEnableBroadcastControlFlow(): Flow<Boolean> = local.observe(KEY_ENABLE_BROADCAST_CONTROL) { it.getBoolean(KEY_ENABLE_BROADCAST_CONTROL, DEFAULT_ENABLE_BROADCAST_CONTROL) }
-    suspend fun saveEnableBroadcastControl(enable: Boolean) = LocalPreferences.writeMutex.withLock {
-        withContext(Dispatchers.IO) {
-            val previous = localPrefs.all
-            val key = KEY_ENABLE_BROADCAST_CONTROL
-            commitOrRestore(localPrefs, localPrefs.edit().putBoolean(key, enable), previous, setOf(key))
-            try {
-                ControlReceiver.setEnabled(appContext, enable)
-            } catch (failure: Exception) {
-                localPrefs.edit().putBoolean(key, previous[key] as? Boolean ?: false).commit()
-                throw failure
-            }
-        }
-    }
-
-    suspend fun reconcileControlReceiver() = LocalPreferences.writeMutex.withLock {
-        ControlReceiver.setEnabled(appContext, localPrefs.getBoolean(KEY_ENABLE_BROADCAST_CONTROL, false))
-    }
     // endregion
 
     // region Language (local; shared with LocaleController)

@@ -1,5 +1,6 @@
 package io.github.ceigt.geolocation.manager.mock
 
+import io.github.ceigt.geolocation.manager.playback.RuntimeState
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -248,7 +249,6 @@ class MockLocationService : Service() {
     )
 
     companion object {
-        enum class RuntimeState { STOPPED, STARTING, RUNNING, ERROR }
         private val runtimeState = MutableStateFlow(RuntimeState.STOPPED)
         val state = runtimeState.asStateFlow()
         private val worker by lazy { Handler(HandlerThread("GeoLocationMockProvider").apply { start() }.looper) }

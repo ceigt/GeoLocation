@@ -1,4 +1,4 @@
-package io.github.ceigt.geolocation.manager.ui.settings
+package io.github.ceigt.geolocation.manager
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel

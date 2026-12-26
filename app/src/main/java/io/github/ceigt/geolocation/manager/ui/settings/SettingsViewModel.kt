@@ -1,11 +1,12 @@
 //SettingsViewModel.kt
 package io.github.ceigt.geolocation.manager.ui.settings
 
+import io.github.ceigt.geolocation.manager.SettingsWriter
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.ceigt.geolocation.data.*
-import io.github.ceigt.geolocation.data.repository.PreferencesRepository
+import io.github.ceigt.geolocation.manager.playback.LocationMode
 import io.github.ceigt.geolocation.manager.App
 import kotlinx.coroutines.flow.*
 
@@ -17,23 +18,9 @@ sealed interface SystemHooksEvent {
     data class ScopeSetupRequired(val missingPackages: List<String>) : SystemHooksEvent
 }
 
-enum class LocationMode {
-    APPLICATION_HOOK,
-    SYSTEM_HOOK,
-    MOCK_PROVIDER
-}
-
-internal fun resolveLocationMode(
-    mockProviderEnabled: Boolean,
-    systemHooksEnabled: Boolean
-): LocationMode = when {
-    mockProviderEnabled -> LocationMode.MOCK_PROVIDER
-    systemHooksEnabled -> LocationMode.SYSTEM_HOOK
-    else -> LocationMode.APPLICATION_HOOK
-}
-
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
-    private val preferencesRepository = PreferencesRepository(application)
+    private val app = application as App
+    private val preferencesRepository = app.preferences
 
     private val _saveError = MutableStateFlow(false)
     val saveError = _saveError.asStateFlow()
@@ -206,31 +193,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     // Preference for External Broadcast Control
     private val _enableBroadcastControlPreference = Preference(
         DEFAULT_ENABLE_BROADCAST_CONTROL,
-        preferencesRepository.getEnableBroadcastControlFlow(),
-        preferencesRepository::saveEnableBroadcastControl,
+        app.broadcastControl.getEnableBroadcastControlFlow(),
+        app.broadcastControl::saveEnableBroadcastControl,
         viewModelScope
     )
     val enableBroadcastControl: StateFlow<Boolean> = _enableBroadcastControlPreference.state
 
-    private val _enableMockProviderPreference = Preference(
-        DEFAULT_ENABLE_MOCK_PROVIDER,
-        preferencesRepository.getEnableMockProviderFlow(),
-        preferencesRepository::saveEnableMockProvider,
-        viewModelScope
-    )
-    val enableMockProvider: StateFlow<Boolean> = _enableMockProviderPreference.state
-
-    // Preference for System-Level Hooks. The switch only changes after the required scopes are
-    // already present in the Xposed manager.
-    val enableSystemHooks: StateFlow<Boolean> = preferencesRepository.getEnableSystemHooksFlow()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_ENABLE_SYSTEM_HOOKS)
-
-    val locationMode: StateFlow<LocationMode> = combine(
-        enableMockProvider,
-        enableSystemHooks
-    ) { mockProviderEnabled, systemHooksEnabled ->
-        resolveLocationMode(mockProviderEnabled, systemHooksEnabled)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, LocationMode.APPLICATION_HOOK)
+    val locationMode = app.playbackState.map { it.mode }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, app.playbackState.value.mode)
 
     private val _systemHooksEvents = MutableSharedFlow<SystemHooksEvent>(extraBufferCapacity = 1)
     val systemHooksEvents: SharedFlow<SystemHooksEvent> = _systemHooksEvents.asSharedFlow()
@@ -299,10 +269,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val modeSelection = LatestSelection<LocationMode>(
         ::enqueueSave,
         { mode -> mode != LocationMode.SYSTEM_HOOK || validateSystemScope() },
-        { mode -> preferencesRepository.saveLocationMode(
-            mockProvider = mode == LocationMode.MOCK_PROVIDER,
-            systemHooks = mode == LocationMode.SYSTEM_HOOK
-        ) }
+        app.playback::selectMode
     )
 
     fun selectLocationMode(mode: LocationMode) = modeSelection.select(mode)

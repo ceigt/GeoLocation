@@ -11,10 +11,9 @@ import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.CoordinateSystem
 import io.github.ceigt.geolocation.data.MANAGER_APP_PACKAGE_NAME
 import io.github.ceigt.geolocation.data.applicationHookTargets
-import io.github.ceigt.geolocation.data.repository.PreferencesRepository
 import io.github.ceigt.geolocation.manager.App
 import io.github.ceigt.geolocation.manager.control.RootCommands
-import io.github.ceigt.geolocation.manager.ui.settings.SettingsWriter
+import io.github.ceigt.geolocation.manager.SettingsWriter
 import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -98,7 +97,7 @@ sealed interface TargetAppsEvent {
  * processes (where a target may be selected without itself being in scope).
  */
 class TargetAppsViewModel(application: Application) : AndroidViewModel(application) {
-    private val preferencesRepository = PreferencesRepository(application)
+    private val targets = (application as App).preferences.targets
     private val packageManager = application.packageManager
 
     private val _uiState = MutableStateFlow(TargetAppsUiState())
@@ -131,19 +130,19 @@ class TargetAppsViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setShowSystemApps(show: Boolean) {
-        preferencesRepository.saveShowSystemApps(show)
+        targets.saveShowSystemApps(show)
     }
 
     fun cycleCoordinateSystem(packageName: String) {
         writer.enqueue {
-            val current = preferencesRepository.getAppCoordinateSystems()[packageName] ?: CoordinateSystem.WGS84
-            preferencesRepository.saveAppCoordinateSystem(packageName, current.next())
+            val current = targets.getAppCoordinateSystems()[packageName] ?: CoordinateSystem.WGS84
+            targets.saveAppCoordinateSystem(packageName, current.next())
         }
     }
 
     private fun observeCoordinateSystems() {
         viewModelScope.launch {
-            preferencesRepository.getAppCoordinateSystemsFlow().collectLatest { systems ->
+            targets.getAppCoordinateSystemsFlow().collectLatest { systems ->
                 _uiState.update { state ->
                     state.copy(
                         appCoordinateSystems = systems,
@@ -162,7 +161,7 @@ class TargetAppsViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun observeSystemAppVisibility() {
         viewModelScope.launch {
-            preferencesRepository.getShowSystemAppsFlow().collectLatest { show ->
+            targets.getShowSystemAppsFlow().collectLatest { show ->
                 _uiState.update { it.copy(showSystemApps = show) }
             }
         }
@@ -315,7 +314,7 @@ class TargetAppsViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         val targetApps = applicationHookTargets(scope)
-        writer.enqueue { preferencesRepository.saveTargetApps(targetApps) }
+        writer.enqueue { targets.saveTargetApps(targetApps) }
     }
 
     private fun setPending(packageName: String, pending: Boolean) {

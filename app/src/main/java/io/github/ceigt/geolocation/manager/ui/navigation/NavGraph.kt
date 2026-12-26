@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
-import io.github.ceigt.geolocation.data.repository.PreferencesRepository
+import io.github.ceigt.geolocation.manager.App
 import io.github.ceigt.geolocation.manager.ui.disclaimer.DisclaimerScreen
 import io.github.ceigt.geolocation.manager.ui.map.MapScreen
 import io.github.ceigt.geolocation.manager.ui.map.MapViewModel
@@ -26,7 +26,7 @@ fun AppNavGraph(
     val mapViewModel: MapViewModel = viewModel()
     val context = LocalContext.current
     val preferencesRepository = remember {
-        PreferencesRepository(context.applicationContext)
+        (context.applicationContext as App).preferences
     }
     val hasAcceptedDisclaimer = remember {
         preferencesRepository.hasAcceptedDisclaimer()

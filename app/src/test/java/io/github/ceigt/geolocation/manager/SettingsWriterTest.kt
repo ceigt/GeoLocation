@@ -1,6 +1,6 @@
 package io.github.ceigt.geolocation.manager
 
-import io.github.ceigt.geolocation.manager.ui.settings.SettingsWriter
+import io.github.ceigt.geolocation.manager.SettingsWriter
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test

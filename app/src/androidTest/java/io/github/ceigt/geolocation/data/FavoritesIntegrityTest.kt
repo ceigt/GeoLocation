@@ -1,8 +1,6 @@
 package io.github.ceigt.geolocation.data
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.SharedPreferences
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ceigt.geolocation.data.model.FavoriteLocation
 import io.github.ceigt.geolocation.data.repository.PreferencesRepository
@@ -14,12 +12,8 @@ class FavoritesIntegrityTest {
     @Test fun malformedRecordCannotEraseOtherFavoritesDuringAddOrDelete() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = base.getSharedPreferences("favorites_integrity_test", Context.MODE_PRIVATE)
-        val context = object : ContextWrapper(base) {
-            override fun getApplicationContext(): Context = this
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = prefs
-        }
         val damaged = """[{"name":"valid","latitude":31,"longitude":121},{"name":"damaged","latitude":"invalid"}]"""
-        val repository = PreferencesRepository(context)
+        val repository = PreferencesRepository(prefs)
         val favorite = FavoriteLocation("new", 30.0, 120.0)
         try {
             prefs.edit().putString(KEY_FAVORITES, damaged).commit()

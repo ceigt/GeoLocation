@@ -37,10 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.model.FavoriteLocation
-import io.github.ceigt.geolocation.manager.App
 import io.github.ceigt.geolocation.manager.ui.map.components.MapViewContainer
 import io.github.ceigt.geolocation.manager.ui.favorites.FavoritesViewModel
-import io.github.ceigt.geolocation.manager.ui.settings.LocationMode
 import io.github.ceigt.geolocation.manager.ui.settings.SettingsBottomSheet
 import io.github.ceigt.geolocation.manager.ui.settings.SettingsViewModel
 import io.github.ceigt.geolocation.manager.ui.targetapps.TargetAppsBottomSheet
@@ -56,11 +54,9 @@ fun MapScreen(
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val uiState by mapViewModel.uiState.collectAsStateWithLifecycle()
-    val xposedService by App.serviceState.collectAsStateWithLifecycle()
     val favoritesViewModel: FavoritesViewModel = viewModel()
     val favorites by favoritesViewModel.favorites.collectAsStateWithLifecycle()
     val settingsViewModel: SettingsViewModel = viewModel()
-    val locationMode by settingsViewModel.locationMode.collectAsStateWithLifecycle()
     val baiduMapAk by settingsViewModel.baiduMapAk.collectAsStateWithLifecycle()
     val mapProvider by settingsViewModel.mapProvider.collectAsStateWithLifecycle()
     val amapCredentials by settingsViewModel.amapCredentials.collectAsStateWithLifecycle()
@@ -78,7 +74,6 @@ fun MapScreen(
     val hasMapModal =
         showAddToFavoritesDialog || showAboutDialog || showSponsorSheet || showTargetAppsSheet ||
             showSettingsSheet || uiState.showMapQuotaDialog || favoritePendingDeletion != null
-    val fakeLocationSet = stringResource(R.string.toast_fake_location_set)
     LaunchedEffect(mapViewModel, snackbarHostState) {
         mapViewModel.playbackNotice.collect { message ->
             snackbarHostState.showSnackbar(context.getString(message))
@@ -183,8 +178,7 @@ fun MapScreen(
                         .padding(start = 18.dp, top = 0.dp, end = 18.dp)
                 )
                 if (
-                    xposedService == null &&
-                    locationMode != LocationMode.MOCK_PROVIDER &&
+                    uiState.moduleUnavailable &&
                     !showOptionsMenu &&
                     !showFavoritesPanel &&
                     uiState.placeSearchResults.isEmpty() &&
