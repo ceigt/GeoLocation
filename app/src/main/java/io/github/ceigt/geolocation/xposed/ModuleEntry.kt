@@ -105,7 +105,8 @@ class ModuleEntry : XposedModule() {
                     val context = (chain.getArg(0) as Application).applicationContext
                     locationApiHooks?.onApplicationReady(context)
                     log(Log.INFO, TAG, "Target App's context has been acquired (${param.packageName}).")
-                    if (PreferencesUtil.getIsPlaying() && PreferencesUtil.getHideFakeLocationToast() != true) {
+                    val snapshot = PreferencesUtil.snapshot()
+                    if (snapshot.isPlaying && !snapshot.hideFakeLocationToast) {
                         Toast.makeText(context, "Fake Location Is Active!", Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Exception) {

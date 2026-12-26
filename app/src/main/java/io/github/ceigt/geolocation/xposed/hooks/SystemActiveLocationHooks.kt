@@ -27,15 +27,6 @@ import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
-internal fun syntheticSecureLocationSetting(method: String?, setting: String?): String? {
-    if (!method.equals("GET_secure", ignoreCase = true)) return null
-    return when (setting) {
-        "location_mode" -> "3"
-        "location_providers_allowed" -> "gps,network"
-        else -> null
-    }
-}
-
 /** Android 12+ continuous listener supplement when the real location switch is off.
  * Native registration validates identity, request and permissions before synthetic delivery.
  * No system settings are written and no proprietary implementation is included.

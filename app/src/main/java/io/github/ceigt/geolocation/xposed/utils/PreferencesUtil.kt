@@ -89,36 +89,9 @@ object PreferencesUtil {
         refreshCache()
     }
 
-    fun getIsPlaying(): Boolean {
-        return snapshot().isPlaying
-    }
-
     fun snapshot(): PreferencesSnapshot {
         maybeRefreshCache()
         return cache
-    }
-
-    fun getLastClickedLocation(): LastClickedLocation? = cache.lastClickedLocation
-    fun getUseAccuracy(): Boolean = cache.useAccuracy
-    fun getAccuracy(): Double = cache.accuracy
-    fun getUseAltitude(): Boolean = cache.useAltitude
-    fun getAltitude(): Double = cache.altitude
-    fun getUseRandomize(): Boolean = cache.useRandomize
-    fun getRandomizeRadius(): Double = cache.randomizeRadius
-    fun getUseVerticalAccuracy(): Boolean = cache.useVerticalAccuracy
-    fun getVerticalAccuracy(): Float = cache.verticalAccuracy
-    fun getUseMeanSeaLevel(): Boolean = cache.useMeanSeaLevel
-    fun getMeanSeaLevel(): Double = cache.meanSeaLevel
-    fun getUseMeanSeaLevelAccuracy(): Boolean = cache.useMeanSeaLevelAccuracy
-    fun getMeanSeaLevelAccuracy(): Float = cache.meanSeaLevelAccuracy
-    fun getUseSpeed(): Boolean = cache.useSpeed
-    fun getSpeed(): Float = cache.speed
-    fun getUseSpeedAccuracy(): Boolean = cache.useSpeedAccuracy
-    fun getSpeedAccuracy(): Float = cache.speedAccuracy
-    fun getHideFakeLocationToast(): Boolean = cache.hideFakeLocationToast
-    fun getEnableSystemHooks(): Boolean = cache.enableSystemHooks
-    fun getTargetApps(): Set<String> {
-        return snapshot().targetApps
     }
 
     private fun maybeRefreshCache() {
