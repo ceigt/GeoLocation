@@ -32,6 +32,15 @@ class MapSessionTest {
         assertTrue(queue.drain().isEmpty())
     }
 
+    @Test fun stoppedPageForgetsRequestsButPreservesVisibleSelection() {
+        val queue = PendingMapCommands()
+        queue.put(MapCommand.SEARCH, "old search")
+        queue.put(MapCommand.SELECTION, "marker")
+        queue.put(MapCommand.ADDRESS, "old address")
+        queue.cancelRequests()
+        assertEquals(listOf("marker"), queue.drain())
+    }
+
     @Test fun destroyForgetsAllQueuedCommands() {
         val queue = PendingMapCommands()
         MapCommand.entries.forEach { queue.put(it, it.name) }

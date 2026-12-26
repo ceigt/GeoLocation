@@ -13,5 +13,10 @@ internal class PendingMapCommands {
 
     fun drain(): List<String> = commands.values.toList().also { clear() }
 
+    fun cancelRequests() {
+        commands.remove(MapCommand.SEARCH)
+        commands.remove(MapCommand.ADDRESS)
+    }
+
     fun clear() = commands.clear()
 }

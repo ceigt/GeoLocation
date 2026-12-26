@@ -86,7 +86,7 @@ fun MapViewContainer(
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isMapForeground = false
-                    session.controller?.pause()
+                    session.controller?.stopInteractions()
                     handler.postDelayed(expire, MAP_RETENTION_MS)
                     mapViewModel.onMapExited()
                 }
@@ -129,7 +129,8 @@ private fun ActiveWebMapContainer(
     var recoveryAttempted by remember(config) { mutableStateOf(false) }
     var recoveryFailed by remember(config) { mutableStateOf(false) }
 
-    if (!foreground && session.controller?.disposed == true) return
+    // A crash during retention should not launch a replacement renderer in the background.
+    if (!foreground && session.controller?.disposed != false) return
     if (recoveryFailed) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -169,15 +170,23 @@ private fun WebMapInstance(
 ) {
     val context = LocalContext.current
     val uiState by mapViewModel.uiState.collectAsStateWithLifecycle()
-    val currentIsPlaying by rememberUpdatedState(uiState.isPlaying)
+    val currentIsPlaying by rememberUpdatedState(uiState.isPlaying || uiState.isStarting)
     val currentOnMapInteraction by rememberUpdatedState(onMapInteraction)
-    val callbacks = remember { WebMapCallbacks() }
+    val callbacks = remember(context, config) { WebMapCallbacks() }
     val controller = remember(context, config) {
         createWebMapController(context, callbacks, config)
     }
     val loadErrorMessage = stringResource(R.string.map_load_error)
     var errorShown by remember(config) { mutableStateOf(false) }
+    var loadFailed by remember(config) { mutableStateOf(false) }
     var loadCompleted by remember(config) { mutableStateOf(false) }
+
+    LaunchedEffect(controller, foreground, loadFailed) {
+        if (foreground && loadFailed && !errorShown) {
+            errorShown = true
+            Toast.makeText(context, loadErrorMessage, Toast.LENGTH_LONG).show()
+        }
+    }
 
     LaunchedEffect(controller, foreground) {
         if (!foreground || loadCompleted) return@LaunchedEffect
@@ -188,6 +197,7 @@ private fun WebMapInstance(
 
     SideEffect {
         callbacks.onReady = {
+            loadFailed = false
             loadCompleted = true
             controller.markReady()
             mapViewModel.setLoadingFinished()
@@ -195,10 +205,7 @@ private fun WebMapInstance(
         callbacks.onError = {
             loadCompleted = true
             mapViewModel.setLoadingFinished()
-            if (!errorShown && foreground) {
-                errorShown = true
-                Toast.makeText(context, loadErrorMessage, Toast.LENGTH_LONG).show()
-            }
+            loadFailed = true
         }
         callbacks.onQuotaExceeded = mapViewModel::showMapQuotaDialog
         callbacks.onRendererGone = onRendererGone

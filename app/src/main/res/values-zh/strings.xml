@@ -157,7 +157,6 @@
     <string name="map_search_empty">请先输入地点名称。</string>
     <string name="map_search_no_results">没有找到匹配地点。</string>
     <string name="map_search_error">无法搜索地点，请检查网络后重试。</string>
-    <string name="toast_fake_location_set">已设置虚拟位置</string>
     <string name="toast_unset_fake_location">已取消虚拟位置</string>
     <string name="mock_provider_channel_name">Mock Provider 兼容模式</string>
     <string name="mock_provider_notification_text">Mock Provider 兼容模式正在运行</string>

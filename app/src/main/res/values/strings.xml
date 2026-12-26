@@ -158,7 +158,6 @@
     <string name="map_search_empty">Type a place name first.</string>
     <string name="map_search_no_results">No matching places found.</string>
     <string name="map_search_error">Couldn\'t search places. Check the network and try again.</string>
-    <string name="toast_fake_location_set">Fake Location Set</string>
     <string name="toast_unset_fake_location">Unset Fake Location</string>
     <string name="mock_provider_channel_name">Mock Provider compatibility</string>
     <string name="mock_provider_notification_text">Mock Provider compatibility mode is running</string>

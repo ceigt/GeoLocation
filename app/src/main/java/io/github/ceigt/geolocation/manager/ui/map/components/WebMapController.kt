@@ -154,6 +154,14 @@ internal class WebMapController(val webView: WebView, private val callbacks: Web
         webView.onPause()
     }
 
+    private var requestEpoch = 0L
+
+    fun stopInteractions() {
+        pause()
+        requestEpoch++
+        pendingScripts.cancelRequests()
+    }
+
     fun destroy(rendererGone: Boolean = false) {
         if (destroyed) return
         destroyed = true
@@ -174,8 +182,10 @@ internal class WebMapController(val webView: WebView, private val callbacks: Web
 
     private fun execute(command: MapCommand, script: String) {
         if (destroyed) return
+        val epoch = requestEpoch
         webView.post {
             if (destroyed) return@post
+            if (epoch != requestEpoch && (command == MapCommand.SEARCH || command == MapCommand.ADDRESS)) return@post
             val guarded = "window.TraceMap && $script;"
             if (ready && !paused) webView.evaluateJavascript(guarded, null) else pendingScripts.put(command, guarded)
         }

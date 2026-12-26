@@ -9,13 +9,18 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Process
 import io.github.ceigt.geolocation.xposed.utils.LocationUtil
+import java.lang.ref.WeakReference
 
 /** Application supplements use current authorization, not only registration-time permission. */
 internal object ApplicationLocationAccess {
-    @Volatile private var context: Context? = null
+    @Volatile private var applicationRef: WeakReference<Context>? = null
+    private val context: Context? get() = applicationRef?.get()
     private val members = ReflectionCache()
 
-    fun init(value: Context) { context = value.applicationContext }
+    fun init(value: Context) {
+        val application = value.applicationContext ?: return
+        applicationRef = WeakReference(application)
+    }
 
     fun init(manager: LocationManager) {
         if (context == null) {

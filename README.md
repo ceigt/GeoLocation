@@ -102,6 +102,8 @@ GeoLocation 支持地图选点、地点搜索、位置收藏和位置参数配�
 
 ## 构建与签名
 
+[3.0.0 候选版架构与验证说明](docs/ARCHITECTURE.md)
+
 日常构建优先使用 [GitHub Actions](https://github.com/ceigt/GeoLocation/actions/workflows/verify.yml)。向 `main` 或 `fixes/**` 分支推送后，会运行单元测试、Release Lint 和 APK 构建，也可在 Actions 页面手动触发。成功后可下载 APK 和验证报告，附件保留 14 天。
 
 仓库维护者向 `fixes/signed` 或 `main` 推送时，验证通过后由独立任务生成正式签名的 `signed-apk-<提交哈希>` 附件及校验文件。普通构建附件中的 Release APK 仍未签名。测试包不会自动发布到 Releases。
