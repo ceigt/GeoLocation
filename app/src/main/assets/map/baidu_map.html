@@ -28,22 +28,7 @@
         let userMarker = null;
         let geocoder = null;
         let searchCity = '';
-        const pending = [];
-
-        const callAndroid = (method, ...args) => {
-            try {
-                if (window.AndroidMap && typeof window.AndroidMap[method] === 'function') {
-                    window.AndroidMap[method](...args);
-                }
-            } catch (_) {
-                // The native side may already have destroyed the WebView.
-            }
-        };
-
-        const withMap = action => {
-            if (map) action(); else pending.push(action);
-        };
-
+        __MAP_RUNTIME__
         const point = (latitude, longitude) => new BMap.Point(longitude, latitude);
 
         const markerIcon = () => {
@@ -211,8 +196,7 @@
                 map.addEventListener('zoomstart', () => callAndroid('onMapInteraction'));
                 map.addEventListener('zoomend', () => callAndroid('onZoomChanged', map.getZoom()));
 
-                while (pending.length > 0) pending.shift()();
-                callAndroid('onMapReady');
+                notifyReady();
             } catch (_) {
                 callAndroid('onMapError');
             }

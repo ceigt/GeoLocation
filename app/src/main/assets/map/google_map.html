@@ -13,10 +13,8 @@
 (() => {
     'use strict';
     let map=null, selectedMarker=null, userMarker=null, geocoder=null;
-    const pending=[];
-    const callAndroid=(method,...args)=>{ try { if(window.AndroidMap&&typeof window.AndroidMap[method]==='function') window.AndroidMap[method](...args); } catch(_){} };
-    const withMap=action=>{ if(map) action(); else pending.push(action); };
-    const latLng=(lat,lng)=>({lat:Number(lat),lng:Number(lng)});
+    __MAP_RUNTIME__
+        const latLng=(lat,lng)=>({lat:Number(lat),lng:Number(lng)});
     const quotaError=value=>/OVER_QUERY_LIMIT|RESOURCE_EXHAUSTED|QUOTA/i.test(String(value||''));
     window.gm_authFailure=()=>{
         callAndroid('onMapDiagnostic','AuthFailure');
@@ -60,8 +58,7 @@
             map.addListener('click',event=>{ if(event&&event.latLng) callAndroid('onMapClicked',event.latLng.lat(),event.latLng.lng()); });
             map.addListener('dragstart',()=>callAndroid('onMapInteraction'));
             map.addListener('zoom_changed',()=>{ if(map) callAndroid('onZoomChanged',map.getZoom()||2); });
-            while(pending.length) pending.shift()();
-            callAndroid('onMapReady');
+            notifyReady();
         } catch(_){ callAndroid('onMapError'); }
     };
 

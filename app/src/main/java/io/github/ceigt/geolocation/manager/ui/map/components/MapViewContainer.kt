@@ -1,6 +1,8 @@
 package io.github.ceigt.geolocation.manager.ui.map.components
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.webkit.WebView
 import android.widget.Toast
@@ -60,15 +62,32 @@ fun MapViewContainer(
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
 
+    // Keep a ready map across short interruptions only. A stopped activity may
+    // suspend Compose frames, so the deadline must not depend on recomposition.
+    var retained by remember(lifecycleOwner) { mutableStateOf(isMapForeground) }
+    var generation by remember(lifecycleOwner) { mutableStateOf(0) }
+    val session = remember(lifecycleOwner) { MapSession() }
     DisposableEffect(lifecycleOwner, mapViewModel) {
+        val handler = Handler(Looper.getMainLooper())
+        val expire = Runnable {
+            if (!isMapForeground) {
+                retained = false
+                generation++
+                session.release()
+            }
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
+                    handler.removeCallbacks(expire)
+                    retained = true
                     isMapForeground = true
                     mapViewModel.onMapEntered()
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isMapForeground = false
+                    session.controller?.pause()
+                    handler.postDelayed(expire, MAP_RETENTION_MS)
                     mapViewModel.onMapExited()
                 }
                 else -> Unit
@@ -77,17 +96,20 @@ fun MapViewContainer(
         lifecycleOwner.lifecycle.addObserver(observer)
 
         onDispose {
+            handler.removeCallbacks(expire)
             lifecycleOwner.lifecycle.removeObserver(observer)
             mapViewModel.onMapExited()
         }
     }
 
-    if (isMapForeground) {
-        ActiveWebMapContainer(
-            mapViewModel,
-            WebMapConfig(mapProvider, baiduMapAk, amapWebKey, amapSecurityCode, googleMapsApiKey),
-            onMapInteraction
-        )
+    if (retained) {
+        key(session, generation) {
+            ActiveWebMapContainer(
+                mapViewModel,
+                WebMapConfig(mapProvider, baiduMapAk, amapWebKey, amapSecurityCode, googleMapsApiKey),
+                onMapInteraction, session, isMapForeground
+            )
+        }
     } else {
         // Removing the WebView stops JavaScript and releases its renderer while the app is hidden.
         Box(modifier = Modifier.fillMaxSize())
@@ -98,13 +120,16 @@ fun MapViewContainer(
 private fun ActiveWebMapContainer(
     mapViewModel: MapViewModel,
     requestedConfig: WebMapConfig,
-    onMapInteraction: () -> Unit
+    onMapInteraction: () -> Unit,
+    session: MapSession,
+    foreground: Boolean
 ) {
     val config = requestedConfig.normalized()
     var generation by remember(config) { mutableStateOf(0) }
     var recoveryAttempted by remember(config) { mutableStateOf(false) }
     var recoveryFailed by remember(config) { mutableStateOf(false) }
 
+    if (!foreground && session.controller?.disposed == true) return
     if (recoveryFailed) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -120,7 +145,7 @@ private fun ActiveWebMapContainer(
         // AndroidView's factory runs only on insertion. A new key replaces the actual View,
         // not just the controller, when credentials/provider change or a renderer dies.
         key(config, generation) {
-            WebMapInstance(mapViewModel, config, onMapInteraction) {
+            WebMapInstance(mapViewModel, config, onMapInteraction, session, foreground) {
                 mapViewModel.setLoadingFinished()
                 if (recoveryAttempted) {
                     recoveryFailed = true
@@ -138,6 +163,8 @@ private fun WebMapInstance(
     mapViewModel: MapViewModel,
     config: WebMapConfig,
     onMapInteraction: () -> Unit,
+    session: MapSession,
+    foreground: Boolean,
     onRendererGone: () -> Unit
 ) {
     val context = LocalContext.current
@@ -152,7 +179,8 @@ private fun WebMapInstance(
     var errorShown by remember(config) { mutableStateOf(false) }
     var loadCompleted by remember(config) { mutableStateOf(false) }
 
-    LaunchedEffect(config) {
+    LaunchedEffect(controller, foreground) {
+        if (!foreground || loadCompleted) return@LaunchedEffect
         mapViewModel.setLoadingStarted()
         delay(MAP_LOAD_TIMEOUT_MS)
         if (!loadCompleted) callbacks.onError()
@@ -167,7 +195,7 @@ private fun WebMapInstance(
         callbacks.onError = {
             loadCompleted = true
             mapViewModel.setLoadingFinished()
-            if (!errorShown) {
+            if (!errorShown && foreground) {
                 errorShown = true
                 Toast.makeText(context, loadErrorMessage, Toast.LENGTH_LONG).show()
             }
@@ -201,8 +229,8 @@ private fun WebMapInstance(
         }
     }
 
-    ManageWebViewLifecycle(controller)
-    HandleMapCommands(context, controller, mapViewModel, config.provider)
+    ManageWebViewLifecycle(controller, session)
+    if (foreground) HandleMapCommands(context, controller, mapViewModel, config.provider)
 
     LaunchedEffect(controller, uiState.lastClickedLocation) {
         val selected = uiState.lastClickedLocation
@@ -294,9 +322,10 @@ private fun HandleMapCommands(
 }
 
 @Composable
-private fun ManageWebViewLifecycle(controller: WebMapController) {
+private fun ManageWebViewLifecycle(controller: WebMapController, session: MapSession) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(controller, lifecycleOwner) {
+    DisposableEffect(controller, lifecycleOwner, session) {
+        session.controller = controller
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> controller.resume()
@@ -305,11 +334,10 @@ private fun ManageWebViewLifecycle(controller: WebMapController) {
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            controller.resume()
-        }
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) controller.pause()
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            if (session.controller === controller) session.controller = null
             controller.destroy()
         }
     }
@@ -333,4 +361,14 @@ private fun LoadingSpinner() {
     }
 }
 
+private class MapSession {
+    var controller: WebMapController? = null
+
+    fun release() {
+        controller?.destroy()
+        controller = null
+    }
+}
+
+internal const val MAP_RETENTION_MS = 12_000L
 private const val MAP_LOAD_TIMEOUT_MS = 15_000L

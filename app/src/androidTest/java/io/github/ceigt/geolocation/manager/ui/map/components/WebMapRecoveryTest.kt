@@ -1,6 +1,7 @@
 package io.github.ceigt.geolocation.manager.ui.map.components
 
 import android.os.SystemClock
+import androidx.lifecycle.Lifecycle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -29,6 +30,50 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class WebMapRecoveryTest {
     @get:Rule val rule = ActivityScenarioRule(ComponentActivity::class.java)
+
+    @Test fun quickBackgroundReturnReusesTheMap() {
+        onActivity { activity ->
+            val model = MapViewModel(activity.application)
+            activity.setContent { MapViewContainer(model, MapProvider.GOOGLE, "", "", "", "") }
+        }
+        awaitWebView()
+        lateinit var first: WebView
+        onActivity { first = findWebView(it.window.decorView)!! }
+        rule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitWebView()
+        onActivity { assertSame(first, findWebView(it.window.decorView)) }
+    }
+
+    @Test fun expiredBackgroundMapIsReplaced() {
+        onActivity { activity ->
+            val model = MapViewModel(activity.application)
+            activity.setContent { MapViewContainer(model, MapProvider.GOOGLE, "", "", "", "") }
+        }
+        awaitWebView()
+        lateinit var first: WebView
+        onActivity { first = findWebView(it.window.decorView)!! }
+        rule.scenario.moveToState(Lifecycle.State.CREATED)
+        SystemClock.sleep(MAP_RETENTION_MS + 500)
+        rule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitCondition { findWebView(it.window.decorView)?.let { view -> view !== first } == true }
+        onActivity { assertNull(first.parent) }
+    }
+
+    @Test fun mapTemplatesExpandOnlySelectedCredentials() {
+        onActivity { activity ->
+            for (provider in MapProvider.entries) {
+                val config = WebMapConfig(provider, "baiduTest", "amapTest", "</script><invalid>", "googleTest")
+                val html = mapHtml(activity, config)
+                assertTrue(html.contains("const notifyReady"))
+                assertFalse(html.contains("__MAP_RUNTIME__"))
+                assertFalse(html.contains("<invalid>"))
+                assertEquals(provider == MapProvider.GOOGLE, html.contains("googleTest"))
+                assertEquals(provider == MapProvider.BAIDU, html.contains("baiduTest"))
+                assertEquals(provider == MapProvider.AMAP, html.contains("amapTest"))
+            }
+        }
+    }
 
     @Test fun changingProviderReplacesTheDisplayedWebView() {
         val provider = mutableStateOf(MapProvider.GOOGLE)

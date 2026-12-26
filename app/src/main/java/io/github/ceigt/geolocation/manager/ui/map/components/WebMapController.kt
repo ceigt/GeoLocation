@@ -15,7 +15,6 @@ import io.github.ceigt.geolocation.BuildConfig
 import io.github.ceigt.geolocation.data.MapProvider
 import io.github.ceigt.geolocation.data.geo.GeoPoint
 import org.json.JSONObject
-import java.util.ArrayDeque
 
 @SuppressLint("SetJavaScriptEnabled")
 internal fun createWebMapController(
@@ -23,6 +22,7 @@ internal fun createWebMapController(
     callbacks: WebMapCallbacks,
     config: WebMapConfig
 ): WebMapController {
+    val html = mapHtml(context, config)
     val webView = WebView(context).apply {
         setBackgroundColor(Color.rgb(244, 250, 248))
         layoutParams = ViewGroup.LayoutParams(
@@ -63,11 +63,6 @@ internal fun createWebMapController(
     val controller = WebMapController(webView, callbacks)
     webView.webViewClient = MapWebViewClient(controller, callbacks)
 
-    val html = context.assets.open(config.provider.assetPath).bufferedReader().use { it.readText() }
-        .replace(BAIDU_AK_PLACEHOLDER, Uri.encode(config.baiduMapAk))
-        .replace(AMAP_KEY_PLACEHOLDER, Uri.encode(config.amapWebKey))
-        .replace(AMAP_SECURITY_PLACEHOLDER, JSONObject.quote(config.amapSecurityCode))
-        .replace(GOOGLE_KEY_PLACEHOLDER, Uri.encode(config.googleMapsApiKey))
     webView.loadDataWithBaseURL(APP_ORIGIN, html, "text/html", "UTF-8", null)
     return controller
 }
@@ -98,52 +93,65 @@ internal class MapWebViewClient(
 internal class WebMapController(val webView: WebView, private val callbacks: WebMapCallbacks) {
     private var ready = false
     private var destroyed = false
-    private val pendingScripts = ArrayDeque<String>()
+    val disposed: Boolean get() = destroyed
+    private val pendingScripts = PendingMapCommands()
+    private var paused = false
 
     fun markReady() {
         if (destroyed) return
         webView.post {
             if (destroyed || ready) return@post
             ready = true
-            while (pendingScripts.isNotEmpty()) {
-                webView.evaluateJavascript(pendingScripts.removeFirst(), null)
-            }
+            flushPending()
         }
     }
 
     fun center(point: GeoPoint, zoom: Double) {
-        execute("TraceMap.center(${point.latitude},${point.longitude},$zoom)")
+        execute(MapCommand.CENTER, "TraceMap.center(${point.latitude},${point.longitude},$zoom)")
     }
 
     fun setSelectedLocation(point: GeoPoint) {
-        execute("TraceMap.setSelectedLocation(${point.latitude},${point.longitude})")
+        execute(MapCommand.SELECTION, "TraceMap.setSelectedLocation(${point.latitude},${point.longitude})")
     }
 
     fun clearSelectedLocation() {
-        execute("TraceMap.clearSelectedLocation()")
+        execute(MapCommand.SELECTION, "TraceMap.clearSelectedLocation()")
     }
 
     fun showUserLocation(point: GeoPoint, accuracy: Float) {
-        execute("TraceMap.showUserLocation(${point.latitude},${point.longitude},$accuracy)")
+        execute(MapCommand.DEVICE, "TraceMap.showUserLocation(${point.latitude},${point.longitude},$accuracy)")
     }
 
     fun search(query: String) {
-        execute("TraceMap.search(${JSONObject.quote(query)})")
+        execute(MapCommand.SEARCH, "TraceMap.search(${JSONObject.quote(query)})")
     }
 
     fun reverseGeocode(wgs84: GeoPoint, bd09: GeoPoint) {
-        execute(
+        execute(MapCommand.ADDRESS,
             "TraceMap.reverseGeocode(${wgs84.latitude},${wgs84.longitude}," +
                 "${bd09.latitude},${bd09.longitude})"
         )
     }
 
+    private fun flushPending() {
+        if (!destroyed && ready && !paused) {
+            pendingScripts.drain().forEach { webView.evaluateJavascript(it, null) }
+        }
+    }
+
     fun resume() {
-        if (!destroyed) webView.onResume()
+        if (destroyed) return
+        callbacks.interactions.resume()
+        paused = false
+        webView.onResume()
+        flushPending()
     }
 
     fun pause() {
-        if (!destroyed) webView.onPause()
+        if (destroyed || paused) return
+        callbacks.interactions.pause()
+        paused = true
+        webView.onPause()
     }
 
     fun destroy(rendererGone: Boolean = false) {
@@ -164,12 +172,27 @@ internal class WebMapController(val webView: WebView, private val callbacks: Web
         webView.destroy()
     }
 
-    private fun execute(script: String) {
+    private fun execute(command: MapCommand, script: String) {
         if (destroyed) return
         webView.post {
             if (destroyed) return@post
             val guarded = "window.TraceMap && $script;"
-            if (ready) webView.evaluateJavascript(guarded, null) else pendingScripts.addLast(guarded)
+            if (ready && !paused) webView.evaluateJavascript(guarded, null) else pendingScripts.put(command, guarded)
+        }
+    }
+}
+
+/** Expand only the active provider's placeholders. Insert credentials last so
+ * arbitrary input can never become a second template substitution. */
+internal fun mapHtml(context: Context, config: WebMapConfig): String {
+    fun asset(path: String) = context.assets.open(path).bufferedReader().use { it.readText() }
+    val template = asset(config.provider.assetPath).replace("__MAP_RUNTIME__", asset("map/map_runtime.js"))
+    return when (config.provider) {
+        MapProvider.BAIDU -> template.replace(BAIDU_AK_PLACEHOLDER, Uri.encode(config.baiduMapAk))
+        MapProvider.GOOGLE -> template.replace(GOOGLE_KEY_PLACEHOLDER, Uri.encode(config.googleMapsApiKey))
+        MapProvider.AMAP -> Regex("__AMAP_(?:WEB_KEY|SECURITY_CODE_JSON)__").replace(template) {
+            if (it.value == AMAP_KEY_PLACEHOLDER) Uri.encode(config.amapWebKey)
+            else JSONObject.quote(config.amapSecurityCode).replace("<", "\\u003c")
         }
     }
 }
@@ -184,7 +207,6 @@ private val MapProvider.assetPath: String
 private const val APP_ORIGIN = "https://appassets.androidplatform.net/"
 private const val BAIDU_AK_PLACEHOLDER = "__BAIDU_WEB_AK__"
 private const val AMAP_KEY_PLACEHOLDER = "__AMAP_WEB_KEY__"
-private const val AMAP_SECURITY_PLACEHOLDER = "__AMAP_SECURITY_CODE_JSON__"
 private const val GOOGLE_KEY_PLACEHOLDER = "__GOOGLE_MAPS_API_KEY__"
 
 internal const val JS_BRIDGE_NAME = "AndroidMap"

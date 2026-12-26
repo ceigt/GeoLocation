@@ -3,9 +3,6 @@
     <string name="system_hooks_unsupported_version">System-level Hook is verified on Android 12 through Android 16. Use App-level Hook or Mock Provider on this Android version.</string>
 
     <string name="description">a map-first location testing workspace</string>
-    <string name="nav_apps">Apps</string>
-    <string name="nav_home">Home</string>
-    <string name="nav_settings">Settings</string>
     <string name="about_dialog_summary">GeoLocation is only for lawful, authorized testing, development, debugging, and learning.\n\nDo not use this app to bypass platform rules, falsify attendance, obtain improper benefits, disrupt services, infringe others’ rights, or for any unlawful purpose.\n\nBefore simulating a location, confirm that you have authorization for the device, account, app, and intended use. You are solely responsible for all consequences of using this app.</string>
     <string name="about_version_label">Version</string>
     <string name="sponsor_title">Support development</string>
@@ -25,7 +22,6 @@
 
     <string name="action_ok">OK</string>
     <string name="action_cancel">Cancel</string>
-    <string name="action_add">Add</string>
     <string name="action_delete">Delete</string>
 
     <string name="disclaimer_title">Use Disclaimer</string>
@@ -37,7 +33,6 @@
     <string name="cd_back">Back</string>
     <string name="cd_center">Center</string>
     <string name="cd_options">Options</string>
-    <string name="cd_delete">Delete</string>
     <string name="cd_app_icon">%1$s icon</string>
     <string name="cd_search_place">Search place</string>
     <string name="cd_clear_search">Clear search</string>
@@ -155,12 +150,8 @@
     <string name="hook_status_syncing">Synchronizing settings</string>
     <string name="hook_status_unverified">Simulation requested; verify the result in the target app</string>
     <string name="simulation_request_submitted">Simulation request submitted. Check the sync status and verify the result in the target app.</string>
-    <string name="map_status_stopped">Stopped</string>
-    <string name="map_status_active_hint">Configuration submitted; verify the location inside the target app.</string>
     <string name="map_status_waiting">Choose a point on the map</string>
-    <string name="map_status_hint">Tap the map to choose a location to simulate.</string>
     <string name="map_status_coordinates">Lat %1$.6f  Lon %2$.6f</string>
-    <string name="map_status_address">Address: %1$s</string>
     <string name="map_status_address_loading">Resolving address…</string>
     <string name="map_status_address_unavailable">Address unavailable for this point.</string>
     <string name="map_search_placeholder">Search a place</string>

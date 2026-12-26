@@ -11,6 +11,7 @@ import org.json.JSONObject
 
 internal class WebMapCallbacks {
     var active = true
+    val interactions = MapInteractionGate()
     var onReady: () -> Unit = {}
     var onError: () -> Unit = {}
     var onRendererGone: () -> Unit = {}
@@ -24,16 +25,18 @@ internal class WebMapCallbacks {
 
 internal class WebMapBridge(private val callbacks: WebMapCallbacks) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private fun post(action: () -> Unit) = mainHandler.post {
-        // JavaScript callbacks already queued by a previous page must not change the new map.
-        if (callbacks.active) action()
+    private fun post(lifecycle: Boolean = false, action: () -> Unit) {
+        val ticket = callbacks.interactions.ticket()
+        mainHandler.post {
+            if (callbacks.active && (lifecycle || callbacks.interactions.accepts(ticket))) action()
+        }
     }
 
     @JavascriptInterface
-    fun onMapReady() = post { callbacks.onReady() }
+    fun onMapReady() = post(lifecycle = true) { callbacks.onReady() }
 
     @JavascriptInterface
-    fun onMapError() = post { callbacks.onError() }
+    fun onMapError() = post(lifecycle = true) { callbacks.onError() }
 
     @JavascriptInterface
     fun onMapDiagnostic(code: String) {
