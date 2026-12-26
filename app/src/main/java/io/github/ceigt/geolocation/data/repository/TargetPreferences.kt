@@ -31,16 +31,19 @@ internal class TargetPreferences(
 
     suspend fun saveAppCoordinateSystem(packageName: String, coordinateSystem: CoordinateSystem) {
         appCoordinateMutex.withLock {
-            val updated = getAppCoordinateSystems().toMutableMap()
+            // An unreadable map must never become the starting point for an overwrite.
+            val raw = local.prefs.getString(KEY_APP_COORDINATE_SYSTEMS, null)
+            val updated = if (raw == null) mutableMapOf<String, String>() else
+                JsonCodec.decodeStringMapForEdit(raw).toMutableMap()
             if (coordinateSystem == CoordinateSystem.WGS84) {
                 updated.remove(packageName)
             } else {
-                updated[packageName] = coordinateSystem
+                updated[packageName] = coordinateSystem.name
             }
             editHookSetting {
                 putString(
                     KEY_APP_COORDINATE_SYSTEMS,
-                    JsonCodec.encodeStringMap(updated.mapValues { it.value.name })
+                    JsonCodec.encodeStringMap(updated)
                 )
             }
         }

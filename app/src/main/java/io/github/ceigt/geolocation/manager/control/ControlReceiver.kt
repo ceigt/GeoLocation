@@ -1,5 +1,6 @@
 package io.github.ceigt.geolocation.manager.control
 
+import io.github.ceigt.geolocation.data.model.LastClickedLocation
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -53,10 +54,10 @@ class ControlReceiver : BroadcastReceiver() {
                     ACTION_START -> handleStart(intent, app)
                     ACTION_STOP -> app.playback.setPlaying(false)
                     ACTION_SET_LOCATION -> handleSetLocation(intent, app)
-                    else -> Log.w(TAG, "Unknown action: $action")
+                    else -> Log.w(TAG, "Unknown control action")
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error handling $action: ${e.message}", e)
+                Log.e(TAG, "Control request failed: ${e.javaClass.simpleName}")
             } finally {
                 pendingResult.finish()
             }
@@ -64,34 +65,24 @@ class ControlReceiver : BroadcastReceiver() {
     }
 
     private suspend fun handleStart(intent: Intent, app: App) {
-        if (intent.hasExtra(EXTRA_LATITUDE) && intent.hasExtra(EXTRA_LONGITUDE)) {
-            val coords = parseCoordinates(intent)
-            if (coords == null) return
-            app.playback.selectPoint(coords.first, coords.second)
+        if (!intent.hasExtra(EXTRA_LATITUDE) && !intent.hasExtra(EXTRA_LONGITUDE)) {
+            app.playback.setPlaying(true)
+            return
         }
-        app.playback.setPlaying(true)
+        val point = parseCoordinates(intent) ?: return
+        app.playback.applyControlPoint(point, null, true)
     }
 
     private suspend fun handleSetLocation(intent: Intent, app: App) {
-        val coords = parseCoordinates(intent) ?: return
-        app.playback.selectPoint(coords.first, coords.second)
-
-        if (intent.hasExtra(EXTRA_ACCURACY)) {
-            val accuracy = intent.getFloatExtra(EXTRA_ACCURACY, Float.NaN)
-            if (accuracy.isFinite() && accuracy >= 0f && accuracy <= ACCURACY_MAX_METERS) {
-                app.preferences.saveUseAccuracy(true)
-                app.preferences.saveAccuracy(accuracy.toDouble())
-            } else {
-                Log.w(TAG, "Ignoring out-of-range accuracy: $accuracy")
-            }
-        }
-
-        if (intent.getBooleanExtra(EXTRA_START, false)) {
-            app.playback.setPlaying(true)
-        }
+        val point = parseCoordinates(intent) ?: return
+        val accuracy = if (intent.hasExtra(EXTRA_ACCURACY)) {
+            intent.getFloatExtra(EXTRA_ACCURACY, Float.NaN).takeIf { it in 0f..ACCURACY_MAX_METERS }
+                ?: return
+        } else null
+        app.playback.applyControlPoint(point, accuracy, intent.getBooleanExtra(EXTRA_START, false))
     }
 
-    private fun parseCoordinates(intent: Intent): Pair<Double, Double>? {
+    private fun parseCoordinates(intent: Intent): LastClickedLocation? {
         val lat = intent.getDoubleExtra(EXTRA_LATITUDE, Double.NaN)
         val lon = intent.getDoubleExtra(EXTRA_LONGITUDE, Double.NaN)
         if (!lat.isFinite() || !lon.isFinite()) {
@@ -99,9 +90,9 @@ class ControlReceiver : BroadcastReceiver() {
             return null
         }
         if (lat < LAT_MIN || lat > LAT_MAX || lon < LON_MIN || lon > LON_MAX) {
-            Log.w(TAG, "Rejecting out-of-range coordinates lat=$lat lon=$lon")
+            Log.w(TAG, "Rejecting out-of-range coordinates")
             return null
         }
-        return lat to lon
+        return LastClickedLocation(lat, lon)
     }
 }

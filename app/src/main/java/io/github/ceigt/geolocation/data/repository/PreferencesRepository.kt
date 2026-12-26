@@ -84,6 +84,20 @@ class PreferencesRepository internal constructor(
         editHookSetting { putString(KEY_LAST_CLICKED_LOCATION, json) }
     }
 
+    internal suspend fun saveControlPoint(point: LastClickedLocation, accuracy: Float?, start: Boolean) {
+        require(point.latitude in -90.0..90.0 && point.longitude in -180.0..180.0)
+        require(accuracy == null || accuracy in 0f..100_000f)
+        val json = JsonCodec.encodeLocation(point)
+        editHookSetting {
+            putString(KEY_LAST_CLICKED_LOCATION, json)
+            if (accuracy != null) {
+                putBoolean(KEY_USE_ACCURACY, true)
+                putLong(KEY_ACCURACY, accuracy.toDouble().toRawBits())
+            }
+            if (start) putBoolean(KEY_IS_PLAYING, true)
+        }
+    }
+
     fun getLastClickedLocation(): LastClickedLocation? =
         parseLastClickedLocation(
             localPrefs.getString(KEY_LAST_CLICKED_LOCATION, null)

@@ -66,4 +66,14 @@ class PlaybackStatusTest {
         assertEquals(PlaybackPhase.IDLE, state.phase)
         assertFalse(requested.status(36, true, false, RuntimeState.ERROR).mockFailed)
     }
+
+    @Test fun unsyncedStopIsNotReportedAsACompletedStop() {
+        val state = PlaybackSettings.from(mapOf(
+            KEY_IS_PLAYING to false,
+            PreferenceSync.PENDING to setOf(KEY_IS_PLAYING)
+        ))
+        assertEquals(R.string.stop_pending_sync, state.status(36, false, false, RuntimeState.STOPPED).message)
+        assertEquals(R.string.stop_pending_sync, state.status(36, true, true, RuntimeState.STOPPED).message)
+        assertFalse(PlaybackSettings.from(mapOf(KEY_IS_PLAYING to false)).stopPending)
+    }
 }

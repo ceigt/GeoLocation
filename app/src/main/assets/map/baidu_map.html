@@ -91,11 +91,11 @@
                 });
             },
 
-            search(query) {
+            search(requestId, query) {
                 withMap(() => {
                     const requestedQuery = String(query || '').trim();
                     if (!requestedQuery) {
-                        callAndroid('onSearchResults', requestedQuery, '[]', true);
+                        callAndroid('onSearchResults',requestId, requestedQuery, '[]', true);
                         return;
                     }
                     let localSearch = null;
@@ -122,7 +122,7 @@
                                     });
                                 }
                             }
-                            callAndroid('onSearchResults', requestedQuery, JSON.stringify(results), Boolean(success));
+                            callAndroid('onSearchResults',requestId, requestedQuery, JSON.stringify(results), Boolean(success));
                             localSearch = null;
                         }
                     };
@@ -132,7 +132,7 @@
                 });
             },
 
-            reverseGeocode(wgsLatitude, wgsLongitude, bdLatitude, bdLongitude) {
+            reverseGeocode(requestId, wgsLatitude, wgsLongitude, bdLatitude, bdLongitude) {
                 withMap(() => {
                     geocoder = geocoder || new BMap.Geocoder();
                     geocoder.getLocation(
@@ -144,7 +144,7 @@
                                 callAndroid('onMapServiceQuotaExceeded');
                             }
                             if (!result) {
-                                callAndroid('onReverseGeocodeResult', wgsLatitude, wgsLongitude, '{}', false);
+                                callAndroid('onReverseGeocodeResult',requestId, wgsLatitude, wgsLongitude, '{}', false);
                                 return;
                             }
                             const detail = result.addressComponents || {};
@@ -161,7 +161,7 @@
                                 detail.streetNumber
                             ].filter(Boolean).join(''));
                             callAndroid(
-                                'onReverseGeocodeResult',
+                                'onReverseGeocodeResult',requestId,
                                 Number(wgsLatitude),
                                 Number(wgsLongitude),
                                 JSON.stringify({

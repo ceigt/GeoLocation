@@ -26,28 +26,29 @@
         setSelectedLocation(latitude,longitude){ withMap(()=>{ if(selectedMarker) selectedMarker.setMap(null); selectedMarker=new google.maps.Marker({position:latLng(latitude,longitude),map:map}); }); },
         clearSelectedLocation(){ withMap(()=>{ if(selectedMarker) selectedMarker.setMap(null); selectedMarker=null; }); },
         showUserLocation(latitude,longitude){ withMap(()=>{ if(userMarker) userMarker.setMap(null); userMarker=new google.maps.Marker({position:latLng(latitude,longitude),map:map,icon:{path:google.maps.SymbolPath.CIRCLE,scale:8,fillColor:'#1677ff',fillOpacity:1,strokeColor:'#ffffff',strokeWeight:4}}); }); },
-        search(query){
+        search(requestId, query){
             withMap(async()=>{
                 const requestedQuery=String(query||'').trim();
-                if(!requestedQuery){ callAndroid('onSearchResults',requestedQuery,'[]',true); return; }
+                if(!requestedQuery){ callAndroid('onSearchResults',requestId,requestedQuery,'[]',true); return; }
                 try {
                     const {Place}=await google.maps.importLibrary('places');
                     const response=await Place.searchByText({textQuery:requestedQuery,fields:['displayName','formattedAddress','location'],maxResultCount:5,locationBias:map.getBounds()||undefined});
                     const values=(response.places||[]).slice(0,5).filter(place=>place.location).map(place=>({name:place.displayName||requestedQuery,address:place.formattedAddress||'',latitude:place.location.lat(),longitude:place.location.lng()}));
-                    callAndroid('onSearchResults',requestedQuery,JSON.stringify(values),true);
-                } catch(error){ if(quotaError(error&&error.code||error)) callAndroid('onMapServiceQuotaExceeded'); callAndroid('onSearchResults',requestedQuery,'[]',false); }
+                    callAndroid('onSearchResults',requestId,requestedQuery,JSON.stringify(values),true);
+                } catch(error){ if(quotaError(error&&error.code||error)) callAndroid('onMapServiceQuotaExceeded'); callAndroid('onSearchResults',requestId,requestedQuery,'[]',false); }
             });
         },
-        reverseGeocode(wgsLatitude,wgsLongitude,displayLatitude,displayLongitude){
+        reverseGeocode(requestId, wgsLatitude,wgsLongitude,displayLatitude,displayLongitude){
             withMap(async()=>{
                 try {
                     geocoder=geocoder||new google.maps.Geocoder();
                     const response=await geocoder.geocode({location:latLng(displayLatitude,displayLongitude)});
                     const first=response.results&&response.results[0];
                     const address=first&&first.formatted_address?first.formatted_address:'';
+                    const landmark=first&&first.address_components?first.address_components.find(item=>item.long_name&&item.types&&item.types.some(type=>['establishment','point_of_interest','premise','route'].includes(type))):null;
                     const locality=first&&first.address_components?first.address_components.find(item=>item.types&&item.types.includes('locality')):null;
-                    callAndroid('onReverseGeocodeResult',Number(wgsLatitude),Number(wgsLongitude),JSON.stringify({address:address,poiTitle:first&&first.types&&first.types[0]?first.types[0]:'',city:locality?locality.long_name:''}),Boolean(address));
-                } catch(error){ if(quotaError(error&&error.code||error)) callAndroid('onMapServiceQuotaExceeded'); callAndroid('onReverseGeocodeResult',Number(wgsLatitude),Number(wgsLongitude),'{}',false); }
+                    callAndroid('onReverseGeocodeResult',requestId,Number(wgsLatitude),Number(wgsLongitude),JSON.stringify({address:address,poiTitle:landmark?landmark.long_name:address,city:locality?locality.long_name:''}),Boolean(address));
+                } catch(error){ if(quotaError(error&&error.code||error)) callAndroid('onMapServiceQuotaExceeded'); callAndroid('onReverseGeocodeResult',requestId,Number(wgsLatitude),Number(wgsLongitude),'{}',false); }
             });
         }
     };

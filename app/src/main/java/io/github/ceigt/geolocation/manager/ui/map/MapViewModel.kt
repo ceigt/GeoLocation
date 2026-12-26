@@ -1,6 +1,9 @@
 package io.github.ceigt.geolocation.manager.ui.map
 
 import android.app.Application
+import io.github.ceigt.geolocation.manager.playback.RuntimeState
+import io.github.ceigt.geolocation.manager.playback.LocationMode
+import io.github.ceigt.geolocation.data.MapProvider
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +11,7 @@ import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.geo.GeoPoint
 import io.github.ceigt.geolocation.data.model.FavoriteLocation
 import io.github.ceigt.geolocation.manager.App
+import io.github.ceigt.geolocation.manager.mock.MockLocationService
 import io.github.ceigt.geolocation.manager.playback.PlaybackPhase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -44,9 +48,9 @@ data class PlaceSearchResult(
 class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
     private val preferencesRepository = app.preferences
-    private var activeSearchQuery: String? = null
+    private val searches = RequestSlot<String>()
     private var placeSearchTimeoutJob: Job? = null
-    private var activeReverseLocation: GeoPoint? = null
+    private val addresses = RequestSlot<GeoPoint>()
     private var reverseGeocodeJob: Job? = null
     private var mapActive = false
     private var mapQuotaDialogShownThisSession = false
@@ -120,16 +124,31 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val _centerMapEvent = MutableSharedFlow<Unit>()
     val centerMapEvent: SharedFlow<Unit> = _centerMapEvent.asSharedFlow()
 
-    private val placeSearchRequests = Channel<String>(Channel.CONFLATED)
-    val placeSearchEvent = placeSearchRequests.receiveAsFlow()
+    private val placeSearchRequests = Channel<MapRequest<String>>(Channel.CONFLATED)
+    internal val placeSearchEvent = placeSearchRequests.receiveAsFlow()
 
-    private val reverseGeocodeRequests = Channel<GeoPoint>(Channel.CONFLATED)
-    val reverseGeocodeEvent = reverseGeocodeRequests.receiveAsFlow()
+    private val reverseGeocodeRequests = Channel<MapRequest<GeoPoint>>(Channel.CONFLATED)
+    internal val reverseGeocodeEvent = reverseGeocodeRequests.receiveAsFlow()
 
     private val _playbackNotice = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     val playbackNotice = _playbackNotice.asSharedFlow()
 
     init {
+        viewModelScope.launch {
+            combine(app.playbackState, MockLocationService.state) { status, state ->
+                status.mode == LocationMode.MOCK_PROVIDER &&
+                    status.phase == PlaybackPhase.WAITING &&
+                    (state == RuntimeState.STOPPED || state == RuntimeState.ERROR)
+            }.distinctUntilChanged().collectLatest { interrupted ->
+                if (!interrupted) return@collectLatest
+                delay(3_000L)
+                writer.enqueue {
+                    if (app.playback.clearInterruptedProvider { MockLocationService.state.value }) {
+                        _playbackNotice.tryEmit(R.string.mock_interrupted)
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             app.playbackState.collect { status ->
                 val message = status.message?.let { getApplication<Application>().getString(it) }
@@ -149,6 +168,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             // Load initial lastClickedLocation
             preferencesRepository.getLastClickedLocationFlow().collectLatest { location ->
+                resolvedAt = null
+                addresses.clear()
                 val geoPoint = location?.let { GeoPoint(it.latitude, it.longitude) }
                 _uiState.update {
                     it.copy(
@@ -174,7 +195,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 val start = saved.requested
                 if (!start || !saved.mock) {
                     _playbackNotice.tryEmit(
-                        if (start) R.string.simulation_request_submitted else R.string.toast_unset_fake_location
+                        when {
+                            start -> R.string.simulation_request_submitted
+                            saved.stopPending && !saved.mock -> R.string.stop_pending_sync
+                            saved.mock -> R.string.mock_stop_requested
+                            else -> R.string.stop_settings_synced
+                        }
                     )
                 }
             } finally {
@@ -188,17 +214,28 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(userLocation = location) }
     }
 
-    fun onMapEntered() {
+    private var lastProvider: MapProvider? = null
+    private var resolvedAt: Long? = null
+
+    fun onMapEntered(provider: MapProvider) {
+        if (lastProvider != provider) {
+            resolvedAt = null
+            clearPlaceSearch()
+            lastProvider = provider
+        }
         mapActive = true
-        _uiState.value.lastClickedLocation?.let(::resolveSelectedLocationAddress)
+        val state = _uiState.value
+        if (state.selectedLocationAddress == null || !addressFresh(resolvedAt, android.os.SystemClock.elapsedRealtime())) {
+            state.lastClickedLocation?.let(::resolveSelectedLocationAddress)
+        }
     }
 
     fun onMapExited() {
         mapActive = false
-        activeSearchQuery = null
+        searches.clear()
         placeSearchTimeoutJob?.cancel()
         placeSearchTimeoutJob = null
-        activeReverseLocation = null
+        addresses.clear()
         reverseGeocodeJob?.cancel()
         reverseGeocodeJob = null
         while (placeSearchRequests.tryReceive().isSuccess) Unit
@@ -213,11 +250,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateClickedLocation(geoPoint: GeoPoint?) {
         // The preference flow publishes the selected point only after the save succeeds.
-        writer.enqueue {
-            geoPoint?.let {
-                app.playback.selectPoint(it.latitude, it.longitude)
-            } ?: app.playback.clearPoint()
-        }
+        if (geoPoint == null) writer.enqueue { app.playback.clearPoint() }
+        else writer.enqueuePoint { app.playback.selectPoint(geoPoint.latitude, geoPoint.longitude) }
     }
 
     fun addFavoriteLocation(favoriteLocation: FavoriteLocation) {
@@ -268,7 +302,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updatePlaceSearchQuery(query: String) {
-        activeSearchQuery = null
+        searches.clear()
         placeSearchTimeoutJob?.cancel()
         _uiState.update {
             it.copy(
@@ -281,7 +315,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearPlaceSearch() {
-        activeSearchQuery = null
+        searches.clear()
         placeSearchTimeoutJob?.cancel()
         _uiState.update {
             it.copy(
@@ -313,8 +347,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        activeSearchQuery = requestedQuery
-        if (placeSearchRequests.trySend(requestedQuery).isFailure) {
+        val request = searches.start(requestedQuery)
+        if (placeSearchRequests.trySend(request).isFailure) {
             _uiState.update {
                 it.copy(
                     isPlaceSearchLoading = false,
@@ -326,15 +360,15 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             placeSearchTimeoutJob?.cancel()
             placeSearchTimeoutJob = viewModelScope.launch {
                 delay(MAP_REQUEST_TIMEOUT_MS)
-                if (mapActive && activeSearchQuery == requestedQuery) {
-                    onPlaceSearchFailed(requestedQuery)
+                if (mapActive && searches.matches(request.id, requestedQuery)) {
+                    onPlaceSearchFailed(request.id, requestedQuery)
                 }
             }
         }
     }
 
-    fun onPlaceSearchCompleted(query: String, results: List<PlaceSearchResult>) {
-        if (!mapActive || activeSearchQuery != query) return
+    fun onPlaceSearchCompleted(id: Int, query: String, results: List<PlaceSearchResult>) {
+        if (!mapActive || !searches.finish(id, query)) return
         if (_uiState.value.placeSearchQuery.trim() != query) return
         placeSearchTimeoutJob?.cancel()
 
@@ -354,8 +388,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onPlaceSearchFailed(query: String) {
-        if (!mapActive || activeSearchQuery != query) return
+    fun onPlaceSearchFailed(id: Int, query: String) {
+        if (!mapActive || !searches.finish(id, query)) return
         placeSearchTimeoutJob?.cancel()
         _uiState.update {
             it.copy(
@@ -482,7 +516,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resolveSelectedLocationAddress(geoPoint: GeoPoint) {
-        activeReverseLocation = geoPoint
+        resolvedAt = null
+        val request = addresses.start(geoPoint)
         reverseGeocodeJob?.cancel()
         _uiState.update {
             it.copy(
@@ -497,9 +532,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             // A quick series of map taps should resolve only the final coordinate, avoiding
             // redundant network requests and stale callbacks.
             delay(REVERSE_GEOCODE_DEBOUNCE_MS)
-            if (!mapActive || activeReverseLocation != geoPoint) return@launch
+            if (!mapActive || !addresses.matches(request.id, geoPoint)) return@launch
 
-            if (reverseGeocodeRequests.trySend(geoPoint).isFailure) {
+            if (reverseGeocodeRequests.trySend(request).isFailure) {
                 _uiState.update {
                     it.copy(
                         isSelectedLocationAddressLoading = false,
@@ -508,23 +543,25 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } else {
                 delay(MAP_REQUEST_TIMEOUT_MS)
-                if (mapActive && activeReverseLocation == geoPoint &&
+                if (mapActive && addresses.matches(request.id, geoPoint) &&
                     _uiState.value.isSelectedLocationAddressLoading) {
-                    onReverseGeocodeFailed(geoPoint)
+                    onReverseGeocodeFailed(request.id, geoPoint)
                 }
             }
         }
     }
 
     fun onReverseGeocodeCompleted(
+        id: Int,
         location: GeoPoint,
         address: String?,
         poiTitle: String?
     ) {
-        if (!mapActive || activeReverseLocation != location) return
+        if (!mapActive || !addresses.finish(id, location)) return
         if (_uiState.value.lastClickedLocation != location) return
         reverseGeocodeJob?.cancel()
 
+        resolvedAt = android.os.SystemClock.elapsedRealtime()
         val displayAddress = address?.trim()?.takeIf(String::isNotEmpty)
         _uiState.update {
             it.copy(
@@ -540,8 +577,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onReverseGeocodeFailed(location: GeoPoint) {
-        if (!mapActive || activeReverseLocation != location) return
+    fun onReverseGeocodeFailed(id: Int, location: GeoPoint) {
+        if (!mapActive || !addresses.finish(id, location)) return
         if (_uiState.value.lastClickedLocation != location) return
         reverseGeocodeJob?.cancel()
         _uiState.update {

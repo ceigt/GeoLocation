@@ -82,7 +82,7 @@ fun SettingsBottomSheet(
     val scrollState = rememberScrollState()
     val allSettings = SettingDefinitions.getSettings(settingsViewModel)
     val failedSaveRevision by settingsViewModel.failedSaveRevision.collectAsState()
-    val amapCredentials by settingsViewModel.amapCredentials.collectAsState()
+    val mapSettings by settingsViewModel.mapSettings.collectAsState()
     val categories = SettingDefinitions.getCategories()
     val selectedLanguage = LanguageOption.fromTag(settingsViewModel.languageTag.collectAsState().value)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -195,28 +195,33 @@ fun SettingsBottomSheet(
                     )
                 }
                 SettingsSheetSection(stringResource(R.string.category_map_service)) {
-                    MapServiceSettings(
-                        provider = settingsViewModel.mapProvider.collectAsState().value,
-                        onProviderSelected = settingsViewModel::setMapProvider,
-                        baiduMapAk = settingsViewModel.baiduMapAk.collectAsState().value,
-                        amapWebKey = amapCredentials.webKey,
-                        amapSecurityCode = amapCredentials.securityCode,
-                        googleMapsApiKey = settingsViewModel.googleMapsApiKey.collectAsState().value,
-                        onSaveBaidu = settingsViewModel::setBaiduMapAk,
-                        onSaveAmap = settingsViewModel::setAmapCredentials,
-                        onSaveGoogle = settingsViewModel::setGoogleMapsApiKey,
-                        onSaved = {
-                            cacheScope.launch {
-                                snackbarHostState.showSnackbar(context.getString(R.string.setting_save_requested))
-                            }
-                        },
-                        onClearMapCache = {
-                            cacheScope.launch {
-                                WebMapCache.clear(context)
-                                snackbarHostState.showSnackbar(context.getString(R.string.setting_map_cache_cleared))
-                            }
+                    mapSettings?.let { config ->
+                        if (config.provider in config.unreadable) {
+                            Text(stringResource(R.string.map_credential_error))
                         }
-                    )
+                        MapServiceSettings(
+                            provider = config.provider,
+                            onProviderSelected = settingsViewModel::setMapProvider,
+                            baiduMapAk = config.baidu,
+                            amapWebKey = config.amap.webKey,
+                            amapSecurityCode = config.amap.securityCode,
+                            googleMapsApiKey = config.google,
+                            onSaveBaidu = settingsViewModel::setBaiduMapAk,
+                            onSaveAmap = settingsViewModel::setAmapCredentials,
+                            onSaveGoogle = settingsViewModel::setGoogleMapsApiKey,
+                            onSaved = {
+                                cacheScope.launch {
+                                    snackbarHostState.showSnackbar(context.getString(R.string.setting_save_requested))
+                                }
+                            },
+                            onClearMapCache = {
+                                cacheScope.launch {
+                                    WebMapCache.clear(context)
+                                    snackbarHostState.showSnackbar(context.getString(R.string.setting_map_cache_cleared))
+                                }
+                            }
+                        )
+                    }
                 }
                 categories.forEach { (category, settingsInCategory) ->
                     SettingsSheetSection(category) {

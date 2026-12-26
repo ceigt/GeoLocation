@@ -37,4 +37,18 @@ class SettingsWriterTest {
         assertFalse(writer.enqueue { writes.add(101) })
         assertEquals(1, failures.size)
     }
+
+    @Test fun onlyAdjacentQueuedMapTapsCoalesce() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val saved = mutableListOf<Int>()
+        val writer = SettingsWriter { throw it }
+        writer.enqueue { gate.await() }
+        repeat(500) { i -> writer.enqueuePoint { saved.add(i) } }
+        writer.enqueue { saved.add(-1) }
+        repeat(10) { i -> writer.enqueuePoint { saved.add(i) } }
+        writer.close()
+        gate.complete(Unit)
+        writer.join()
+        assertEquals(listOf(499, -1, 9), saved)
+    }
 }

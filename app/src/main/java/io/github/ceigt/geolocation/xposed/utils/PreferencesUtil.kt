@@ -121,6 +121,7 @@ object PreferencesUtil {
         val systemRequested = prefs.getBoolean(KEY_ENABLE_SYSTEM_HOOKS, DEFAULT_ENABLE_SYSTEM_HOOKS)
         val blocked = io.github.ceigt.geolocation.data.SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, systemRequested)
         val previousMode = cache.isPlaying && cache.enableSystemHooks
+        val previousPlaying = cache.isPlaying
         cache = PreferencesSnapshot(
             // Mock Provider and Xposed replacement are mutually exclusive location sources.
             // Keeping installed interceptors inert also makes mode changes take effect without
@@ -160,7 +161,7 @@ object PreferencesUtil {
             )
         )
         lastRefreshNanos = SystemClock.elapsedRealtimeNanos()
-        if (previousMode != (cache.isPlaying && cache.enableSystemHooks)) {
+        if (previousPlaying != cache.isPlaying || previousMode != (cache.isPlaying && cache.enableSystemHooks)) {
             modeListeners.forEach { listener -> runCatching { listener() } }
         }
         val diagnostic = "hookActive=${cache.isPlaying}, mockProvider=$mockProviderEnabled, " +

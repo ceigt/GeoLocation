@@ -158,7 +158,11 @@
     <string name="map_search_empty">Type a place name first.</string>
     <string name="map_search_no_results">No matching places found.</string>
     <string name="map_search_error">Couldn\'t search places. Check the network and try again.</string>
-    <string name="toast_unset_fake_location">Unset Fake Location</string>
+    <string name="stop_pending_sync">Stop saved locally. Waiting to sync with the module.</string>
+    <string name="stop_settings_synced">Stop settings synced.</string>
+    <string name="mock_stop_requested">Provider stop requested.</string>
+    <string name="mock_interrupted">The provider stopped unexpectedly. Session cleared. Start simulation again to resume.</string>
+    <string name="map_credential_error">Map credentials could not be decrypted. Enter them again in Settings.</string>
     <string name="mock_provider_channel_name">Mock Provider compatibility</string>
     <string name="mock_provider_notification_text">Mock Provider compatibility mode is running</string>
     <string name="toast_user_location_not_available">User location not available</string>

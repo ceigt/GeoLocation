@@ -53,7 +53,7 @@ internal class ActiveLocationHooks(private val module: XposedInterface) {
             if (!synthetic) nativeUpdates += locations.size
             val spoof = active()
             try {
-                if (synthetic && (!ApplicationLocationAccess.maySupplement() || !budget.due(now))) return
+                if (synthetic && (!spoof || !budget.due(now) || !ApplicationLocationAccess.maySupplement())) return
                 val fixes = locations.mapNotNull { if (spoof) ApplicationLocationAccess.replace(it) else it }
                 val accepted = delivery.accept(now, fixes, spoof, synthetic)
                 if (accepted.isEmpty()) return
@@ -82,7 +82,7 @@ internal class ActiveLocationHooks(private val module: XposedInterface) {
             try {
                 executor.execute {
                     try {
-                        if (registrations[key] === this && active() && ApplicationLocationAccess.maySupplement())
+                        if (registrations[key] === this && active())
                             deliver(listOf(LocationUtil.createFakeLocation(provider = key.provider)), true, false)
                     } finally { pending.set(false) }
                 }
@@ -99,11 +99,24 @@ internal class ActiveLocationHooks(private val module: XposedInterface) {
         override fun run() {
             if (registrations.isEmpty()) { ticking = false; return }
             registrations.values.toList().forEach { it.dispatch() }
-            handler.postDelayed(this, 1000)
+            val playing = active()
+            val now = SystemClock.elapsedRealtime()
+            val remaining = if (playing) Long.MAX_VALUE else registrations.values.minOfOrNull {
+                it.budget.remainingMillis(now)
+            } ?: Long.MAX_VALUE
+            handler.postDelayed(this, callbackDelay(playing, remaining))
         }
     }
 
     fun initHooks() {
+        PreferencesUtil.onModeChange {
+            handler.post {
+                if (ticking) {
+                    handler.removeCallbacks(tick)
+                    handler.post(tick)
+                }
+            }
+        }
         LocationManager::class.java.declaredMethods.filter {
             it.name in setOf("requestLocationUpdates", "requestSingleUpdate", "removeUpdates", "getCurrentLocation", "requestFlush")
         }.forEach { method ->
@@ -166,7 +179,13 @@ internal class ActiveLocationHooks(private val module: XposedInterface) {
                         try {
                             val result = chain.proceed(args)
                             old?.retire()
-                            handler.post { if (!ticking) { ticking = true; handler.post(tick) } }
+                            handler.post {
+                                if (!ticking || !active()) {
+                                    if (ticking) handler.removeCallbacks(tick)
+                                    ticking = true
+                                    handler.post(tick)
+                                }
+                            }
                             result
                         } catch (error: Throwable) {
                             if (old == null) registrations.remove(key, entry) else registrations.replace(key, entry, old)

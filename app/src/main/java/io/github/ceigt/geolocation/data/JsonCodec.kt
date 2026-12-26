@@ -41,6 +41,17 @@ object JsonCodec {
         return value.toString()
     }
 
+    fun decodeStringMapForEdit(json: String): Map<String, String> {
+        val value = JSONObject(json)
+        return buildMap {
+            value.keys().forEach { key ->
+                val item = value.get(key)
+                require(key.isNotBlank() && item is String && item.isNotBlank())
+                put(key, item)
+            }
+        }
+    }
+
     fun decodeStringMap(json: String): Map<String, String> {
         val value = JSONObject(json)
         return buildMap {

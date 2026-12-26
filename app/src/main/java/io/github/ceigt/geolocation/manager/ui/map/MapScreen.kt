@@ -57,10 +57,7 @@ fun MapScreen(
     val favoritesViewModel: FavoritesViewModel = viewModel()
     val favorites by favoritesViewModel.favorites.collectAsStateWithLifecycle()
     val settingsViewModel: SettingsViewModel = viewModel()
-    val baiduMapAk by settingsViewModel.baiduMapAk.collectAsStateWithLifecycle()
-    val mapProvider by settingsViewModel.mapProvider.collectAsStateWithLifecycle()
-    val amapCredentials by settingsViewModel.amapCredentials.collectAsStateWithLifecycle()
-    val googleMapsApiKey by settingsViewModel.googleMapsApiKey.collectAsStateWithLifecycle()
+    val mapSettings by settingsViewModel.mapSettings.collectAsStateWithLifecycle()
     val isPlaying = uiState.isPlaying
     val isFabClickable = uiState.isFabClickable
     val showAddToFavoritesDialog = uiState.addToFavoritesDialogState == DialogState.Visible
@@ -113,19 +110,24 @@ fun MapScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                MapViewContainer(
-                    mapViewModel = mapViewModel,
-                    mapProvider = mapProvider,
-                    baiduMapAk = baiduMapAk,
-                    amapWebKey = amapCredentials.webKey,
-                    amapSecurityCode = amapCredentials.securityCode,
-                    googleMapsApiKey = googleMapsApiKey,
-                    onMapInteraction = {
-                        dismissSearch()
-                        showOptionsMenu = false
-                        showFavoritesPanel = false
-                    }
-                )
+                mapSettings?.let { config ->
+                    if (config.provider in config.unreadable) {
+                        Text(stringResource(R.string.map_credential_error),
+                            modifier = Modifier.align(Alignment.Center).padding(32.dp))
+                    } else MapViewContainer(
+                        mapViewModel = mapViewModel,
+                        mapProvider = config.provider,
+                        baiduMapAk = config.baidu,
+                        amapWebKey = config.amap.webKey,
+                        amapSecurityCode = config.amap.securityCode,
+                        googleMapsApiKey = config.google,
+                        onMapInteraction = {
+                            dismissSearch()
+                            showOptionsMenu = false
+                            showFavoritesPanel = false
+                        }
+                    )
+                }
                 // Visual-only readability layer. It intentionally has no pointer input, so map
                 // pan and zoom gestures continue through this overlay to the WebView map.
                 Box(

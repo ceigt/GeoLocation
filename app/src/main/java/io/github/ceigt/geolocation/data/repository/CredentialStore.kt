@@ -25,15 +25,16 @@ internal object CredentialStore {
         KEY_BAIDU_MAP_AK, KEY_AMAP_WEB_KEY, KEY_AMAP_SECURITY_CODE, KEY_GOOGLE_MAPS_API_KEY
     )
 
-    fun read(prefs: SharedPreferences, key: String, default: String = ""): String =
-        readValue(prefs.getString(key, null), key, default)
-
-    fun readValue(stored: String?, key: String, default: String = ""): String {
+    fun readValue(stored: String?, default: String = "", onFailure: () -> Unit): String {
         if (stored == null) return default
         if (!stored.startsWith(PREFIX)) return stored
-        return runCatching { decrypt(stored) }
-            .onFailure { Log.e(TAG, "Unable to decrypt $key", it) }
-            .getOrDefault(default)
+        return try {
+            decrypt(stored)
+        } catch (failure: Exception) {
+            Log.e(TAG, "Map credential unavailable: ${failure.javaClass.simpleName}")
+            onFailure()
+            default
+        }
     }
 
     fun encrypted(value: String): String = if (value.isEmpty()) "" else encrypt(value)

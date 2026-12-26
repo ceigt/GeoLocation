@@ -77,4 +77,48 @@ class PlaybackCoordinatorTest {
         assertFalse(offline.currentPlayback().requested)
         assertEquals(listOf(false), effects)
     }
+
+    @Test fun failedHandoverLeavesModeSelectedAndPlaybackStopped() {
+        local.edit().putBoolean(KEY_IS_PLAYING, true).commit()
+        val failed = PlaybackCoordinator(repo, 36) { error("service rejected") }
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { failed.selectMode(LocationMode.MOCK_PROVIDER) }
+        }
+        assertTrue(repo.currentPlayback().mock)
+        assertFalse(repo.currentPlayback().requested)
+        assertFalse(remote.getBoolean(KEY_IS_PLAYING, true))
+    }
+
+    @Test fun interruptedProviderClearsOnlyAStaleRequest() = runBlocking {
+        local.edit().putBoolean(KEY_IS_PLAYING, true).putBoolean(KEY_ENABLE_MOCK_PROVIDER, true).commit()
+        assertFalse(playback.clearInterruptedProvider { RuntimeState.STARTING })
+        assertFalse(playback.clearInterruptedProvider { RuntimeState.RUNNING })
+        assertTrue(playback.clearInterruptedProvider { RuntimeState.STOPPED })
+        assertFalse(playback.clearInterruptedProvider { RuntimeState.STOPPED })
+        assertFalse(repo.currentPlayback().requested)
+        assertTrue(effects.isEmpty())
+    }
+
+    @Test fun interruptedProviderCannotCancelAHookSession() = runBlocking {
+        local.edit().putBoolean(KEY_IS_PLAYING, true).commit()
+        assertFalse(playback.clearInterruptedProvider { RuntimeState.STOPPED })
+        assertTrue(repo.currentPlayback().requested)
+    }
+
+    @Test fun failedRemoteHandoverDoesNotRunTwoSources() = runBlocking {
+        local.edit().putBoolean(KEY_IS_PLAYING, true).commit()
+        remote.rejectWrites = true
+        playback.selectMode(LocationMode.MOCK_PROVIDER)
+        assertEquals(listOf(false), effects)
+        assertTrue(repo.currentPlayback().stopPending)
+        assertFalse(repo.currentPlayback().requested)
+    }
+
+    @Test fun invalidControlAccuracyCommitsNothing() {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { playback.applyControlPoint(io.github.ceigt.geolocation.data.model.LastClickedLocation(1.0, 2.0), Float.NaN, true) }
+        }
+        assertTrue(local.all.isEmpty())
+        assertTrue(effects.isEmpty())
+    }
 }

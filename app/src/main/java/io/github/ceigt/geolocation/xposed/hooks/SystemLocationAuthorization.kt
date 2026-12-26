@@ -33,7 +33,7 @@ internal class SystemLocationAuthorization(private val members: ReflectionCache)
         if (!foreground && context.checkPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION, pid, uid) != PackageManager.PERMISSION_GRANTED) {
             diagnostic("background-permission-denied; appOp=$mode"); return false
         }
-        val savedAllowed = storedAuthorization(context, uid, packageName, appOps, foreground, operation)
+        val savedAllowed = storedAuthorization(context, uid, packageName, appOps, foreground, operation, user, users)
         val allowed = savedAllowed && (mode == AppOpsManager.MODE_ALLOWED ||
             (mode == AppOpsManager.MODE_FOREGROUND && foreground) || !realLocationEnabled(context, service, uid))
         if (!allowed) diagnostic("appOp-denied=$mode; foreground=$foreground")
@@ -44,10 +44,10 @@ internal class SystemLocationAuthorization(private val members: ReflectionCache)
         context: Context, uid: Int, packageName: String,
         appOps: AppOpsManager,
         foreground: Boolean,
-        operation: String
+        operation: String,
+        user: UserHandle,
+        users: UserManager
     ): Boolean {
-        val user = UserHandle.getUserHandleForUid(uid)
-        val users = context.getSystemService(UserManager::class.java) ?: return false
         val restrictions = methodOf(UserManager::class.java, "getUserRestrictions", UserHandle::class.java)
             .invoke(users, user) as Bundle
         if (restrictions.getBoolean("no_share_location") || restrictions.getBoolean("no_config_location")) return false

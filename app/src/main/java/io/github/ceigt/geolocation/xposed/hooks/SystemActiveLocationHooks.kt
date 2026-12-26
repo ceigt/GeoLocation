@@ -34,7 +34,7 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
     private val tag = "[SystemActiveLocation]"
     private val handler by lazy { Handler(HandlerThread("GeoLocationSystemCallbacks").apply { start() }.looper) }
     private data class Key(val token: IBinder, val provider: String)
-    private val registrationLock = Any()
+    private val registrationLocks = RegistrationLocks<IBinder>()
     private val members = ReflectionCache()
     private val authorization = SystemLocationAuthorization(members)
     private val registrations = HashMap<Key, Registration>() // accessed only on handler
@@ -55,7 +55,7 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
     @Volatile private var gnssGuardReady = false
     private val nativeSource = ThreadLocal<Registration>()
     private val nativePolicy = NativeCallbackPolicy<IBinder>()
-    private var tickScheduled = false
+    private var nextTickAt = Long.MAX_VALUE
 
     private inner class Registration(
         val listener: IInterface, val context: Context, val service: Any,
@@ -135,12 +135,10 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
         serviceClass.declaredMethods.filter { it.name == "registerLocationListener" }.forEach { method ->
             isolateHook(::reportFailure) {
                 module.interceptSafely(method, ::reportFailure) { chain ->
-                    synchronized(registrationLock) {
                     val uid = Binder.getCallingUid()
                     val pid = Binder.getCallingPid()
                     var prepared: Registration? = null
                     rememberNativeExemption(chain.thisObject, uid, chain.args, "android.location.ILocationListener")
-                    var previous: Registration? = null
                     // Do not capture system or manager registrations. Track application registrations
                     // even while paused, so a later start does not require a new native registration.
                     isolateHook(::reportFailure) {
@@ -172,31 +170,33 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
                                         minimumDistance = (request?.javaClass?.getMethod("getMinUpdateDistanceMeters")
                                             ?.invoke(request) as? Number)?.toFloat() ?: 0f)
                                     installAvailabilityGuard(entry)
-                                    previous = guarded.put(entry.key, entry)
                                     prepared = entry
                                 }
                             }
                         }
                     }
-                    // Native registration still validates identity, permissions and request limits.
-                    try {
-                        val args = chain.args.toTypedArray()
-                        prepared?.let { entry ->
-                            val index = args.indexOfFirst { it === entry.listener }
-                            val listenerType = Class.forName("android.location.ILocationListener", false, loader)
-                            args[index] = java.lang.reflect.Proxy.newProxyInstance(listenerType.classLoader,
-                                arrayOf(listenerType), ProviderListenerHandler(entry))
+                    val token = prepared?.token ?: chain.args.filterIsInstance<IInterface>().firstOrNull()?.asBinder()
+                    registrationLocks.ordered(token) {
+                        val previous = prepared?.let { guarded.put(it.key, it) }
+                        // Native registration still validates identity, permissions and request limits.
+                        try {
+                            val args = chain.args.toTypedArray()
+                            prepared?.let { entry ->
+                                val index = args.indexOfFirst { it === entry.listener }
+                                val listenerType = Class.forName("android.location.ILocationListener", false, loader)
+                                args[index] = java.lang.reflect.Proxy.newProxyInstance(listenerType.classLoader,
+                                    arrayOf(listenerType), ProviderListenerHandler(entry))
+                            }
+                            val result = chain.proceed(args)
+                            prepared?.let { entry -> handler.post { add(entry) } }
+                            result
+                        } catch (error: Throwable) {
+                            prepared?.let { entry ->
+                                val old = previous
+                                if (old == null) guarded.remove(entry.key, entry) else guarded.replace(entry.key, entry, old)
+                            }
+                            throw error
                         }
-                        val result = chain.proceed(args)
-                        prepared?.let { entry -> handler.post { add(entry) } }
-                        result
-                    } catch (error: Throwable) {
-                        prepared?.let { entry ->
-                            val old = previous
-                            if (old == null) guarded.remove(entry.key, entry) else guarded.replace(entry.key, entry, old)
-                        }
-                        throw error
-                    }
                     }
                 }
             }
@@ -204,11 +204,9 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
         serviceClass.declaredMethods.filter { it.name == "registerGnssStatusCallback" }.forEach { method ->
             isolateHook(::reportFailure) {
                 module.interceptSafely(method, ::reportFailure) { chain ->
-                    synchronized(registrationLock) {
                     val uid = Binder.getCallingUid()
                     val pid = Binder.getCallingPid()
                     var prepared: Registration? = null
-                    var previous: Registration? = null
                     isolateHook(::reportFailure) {
                         if (!gnssGuardReady) return@isolateHook
                         val service = chain.thisObject ?: return@isolateHook
@@ -222,21 +220,23 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
                         val entry = Registration(listener, context, service, uid, pid, pkg, "gps",
                             callback, SystemDeliveryBudget(SystemClock.elapsedRealtime(), 1000L, Long.MAX_VALUE, Int.MAX_VALUE), true)
                         // Native registration may call back synchronously, before it returns.
-                        previous = guarded.put(entry.key, entry)
                         prepared = entry
                     }
-                    fun rollback() { prepared?.let { entry ->
-                        val old = previous
-                        if (old == null) guarded.remove(entry.key, entry) else guarded.replace(entry.key, entry, old)
-                    } }
-                    try {
-                        val result = chain.proceed() // retain native identity and permission validation
-                        if (result == false) rollback() else prepared?.let { entry -> handler.post { add(entry) } }
-                        result
-                    } catch (error: Throwable) {
-                        rollback()
-                        throw error
-                    }
+                    val token = prepared?.token ?: chain.args.filterIsInstance<IInterface>().firstOrNull()?.asBinder()
+                    registrationLocks.ordered(token) {
+                        val previous = prepared?.let { guarded.put(it.key, it) }
+                        fun rollback() { prepared?.let { entry ->
+                            val old = previous
+                            if (old == null) guarded.remove(entry.key, entry) else guarded.replace(entry.key, entry, old)
+                        } }
+                        try {
+                            val result = chain.proceed() // retain native identity and permission validation
+                            if (result == false) rollback() else prepared?.let { entry -> handler.post { add(entry) } }
+                            result
+                        } catch (error: Throwable) {
+                            rollback()
+                            throw error
+                        }
                     }
                 }
             }
@@ -281,16 +281,16 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
         serviceClass.declaredMethods.filter { it.name in setOf("unregisterLocationListener", "unregisterGnssStatusCallback") }.forEach { method ->
             isolateHook(::reportFailure) {
                 module.interceptSafely(method, ::reportFailure) { chain ->
-                    synchronized(registrationLock) {
                     val token = chain.args.filterIsInstance<IInterface>().firstOrNull()?.asBinder()
-                    val result = chain.proceed()
-                    if (token != null) {
-                        guarded.values.filter { it.token == token }.forEach { entry ->
-                            guarded.remove(entry.key, entry)
-                            handler.post { remove(entry.key, entry) }
+                    registrationLocks.ordered(token) {
+                        val result = chain.proceed()
+                        if (token != null) {
+                            guarded.values.filter { it.token == token }.forEach { entry ->
+                                guarded.remove(entry.key, entry)
+                                handler.post { remove(entry.key, entry) }
+                            }
                         }
-                    }
-                    result
+                        result
                     }
                 }
             }
@@ -652,8 +652,8 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
         runCatching { entry.token.unlinkToDeath(entry.death, 0) }
     }
 
-    private fun finishNativeRequest(entry: Registration, now: Long) = synchronized(registrationLock) {
-        if (guarded[entry.key] !== entry || entry.gnss) return@synchronized
+    private fun finishNativeRequest(entry: Registration, now: Long) = registrationLocks.ordered(entry.token) {
+        if (guarded[entry.key] !== entry || entry.gnss) return@ordered
         try {
             val lookup = methodOf(entry.service.javaClass, "getLocationProviderManager", String::class.java)
             val manager = lookup.invoke(entry.service, entry.provider)
@@ -672,7 +672,7 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
 
     private val tick = object : Runnable {
         override fun run() {
-            tickScheduled = false
+            nextTickAt = Long.MAX_VALUE
             isolateHook(::reportFailure) {
                 val playing = active()
                 if (playing != previousActive) {
@@ -713,9 +713,16 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
     }
 
     private fun scheduleTickIfNeeded(force: Boolean = false) {
-        if (tickScheduled || (!force && registrations.isEmpty())) return
-        tickScheduled = true
-        if (force) handler.post(tick) else handler.postDelayed(tick, 1_000L)
+        if (!force && registrations.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        val delay = if (force) 0L else if (previousActive || active()) 1_000L else {
+            val remaining = registrations.values.minOfOrNull { it.budget.remainingMillis(now) } ?: Long.MAX_VALUE
+            callbackDelay(false, remaining)
+        }
+        if (nextTickAt <= now + delay && !force) return
+        if (nextTickAt != Long.MAX_VALUE) handler.removeCallbacks(tick)
+        nextTickAt = now + delay
+        handler.postDelayed(tick, delay)
     }
 
     private fun clearCurrent(token: IBinder) {
@@ -734,10 +741,6 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
             }
             reportFailure(error)
         }) {
-            // This call runs on our own thread with system identity, so the external
-            // query adapter above leaves the actual switch value unchanged.
-            val realEnabled = realLocationEnabled(entry)
-            if (realEnabled) diagnostic(entry, "native-location-on")
             // Always provide a synthetic fix while simulation is active. When the real switch is
             // on, network identity guards intentionally remove Wi-Fi/cell positioning inputs;
             // waiting for a native fix in that state leaves indoor/vendor clients spinning.

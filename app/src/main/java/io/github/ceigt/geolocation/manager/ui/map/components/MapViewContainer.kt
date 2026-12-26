@@ -67,7 +67,7 @@ fun MapViewContainer(
     var retained by remember(lifecycleOwner) { mutableStateOf(isMapForeground) }
     var generation by remember(lifecycleOwner) { mutableStateOf(0) }
     val session = remember(lifecycleOwner) { MapSession() }
-    DisposableEffect(lifecycleOwner, mapViewModel) {
+    DisposableEffect(lifecycleOwner, mapViewModel, mapProvider) {
         val handler = Handler(Looper.getMainLooper())
         val expire = Runnable {
             if (!isMapForeground) {
@@ -82,7 +82,7 @@ fun MapViewContainer(
                     handler.removeCallbacks(expire)
                     retained = true
                     isMapForeground = true
-                    mapViewModel.onMapEntered()
+                    mapViewModel.onMapEntered(mapProvider)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isMapForeground = false
@@ -218,20 +218,20 @@ private fun WebMapInstance(
             }
         }
         callbacks.onZoomChanged = mapViewModel::updateMapZoom
-        callbacks.onSearchResults = { query, payload, success ->
+        callbacks.onSearchResults = { id, query, payload, success ->
             if (success) {
-                mapViewModel.onPlaceSearchCompleted(query, parseSearchResults(payload, config.provider))
+                mapViewModel.onPlaceSearchCompleted(id, query, parseSearchResults(payload, config.provider))
             } else {
-                mapViewModel.onPlaceSearchFailed(query)
+                mapViewModel.onPlaceSearchFailed(id, query)
             }
         }
-        callbacks.onReverseGeocode = { latitude, longitude, payload, success ->
+        callbacks.onReverseGeocode = { id, latitude, longitude, payload, success ->
             val location = GeoPoint(latitude, longitude)
             if (success) {
                 val result = parseReverseGeocodeResult(payload)
-                mapViewModel.onReverseGeocodeCompleted(location, result.address, result.poiTitle)
+                mapViewModel.onReverseGeocodeCompleted(id, location, result.address, result.poiTitle)
             } else {
-                mapViewModel.onReverseGeocodeFailed(location)
+                mapViewModel.onReverseGeocodeFailed(id, location)
             }
         }
     }
@@ -318,12 +318,12 @@ private fun HandleMapCommands(
     }
 
     LaunchedEffect(controller) {
-        mapViewModel.placeSearchEvent.collect(controller::search)
+        mapViewModel.placeSearchEvent.collect { controller.search(it.value, it.id) }
     }
 
     LaunchedEffect(controller) {
-        mapViewModel.reverseGeocodeEvent.collect { point ->
-            controller.reverseGeocode(point, provider.fromWgs84(point))
+        mapViewModel.reverseGeocodeEvent.collect { request ->
+            controller.reverseGeocode(request.value, provider.fromWgs84(request.value), request.id)
         }
     }
 }

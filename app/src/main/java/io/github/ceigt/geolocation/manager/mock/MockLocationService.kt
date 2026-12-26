@@ -56,6 +56,9 @@ class MockLocationService : Service() {
             val state = currentState
             if (!state.canSpoof || state.location == null) {
                 stopMockProviders()
+                if (state.canSpoof && !destroyed && startId == latestStartId) {
+                    recordFailure(this@MockLocationService)
+                }
                 stopSelf(startId)
                 return
             }
@@ -293,13 +296,14 @@ class MockLocationService : Service() {
                     val intent = Intent(appContext, MockLocationService::class.java).setAction(ACTION_START)
                     ContextCompat.startForegroundService(appContext, intent)
                 } else {
-                    runtimeState.value = RuntimeState.STOPPED
                     val serviceIntent = Intent(appContext, MockLocationService::class.java)
                     appContext.stopService(serviceIntent)
+                    runtimeState.value = RuntimeState.STOPPED
                 }
             } catch (e: Exception) {
-                if (enabled) recordFailure(appContext)
-                Log.e(TAG, "Could not sync mock provider service: ${e.message}")
+                runtimeState.value = RuntimeState.ERROR
+                Log.e(TAG, "Provider service request failed: ${e.javaClass.simpleName}")
+                throw e
             }
         }
     }

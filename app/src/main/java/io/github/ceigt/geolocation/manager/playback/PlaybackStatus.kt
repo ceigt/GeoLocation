@@ -33,6 +33,7 @@ internal fun PlaybackSettings.status(
         else -> PlaybackPhase.RUNNING
     }
     val message = when {
+        stopPending && !mock -> R.string.stop_pending_sync
         blocked -> R.string.system_hooks_unsupported_version
         mock -> null
         syncFailed -> R.string.hook_status_sync_failed

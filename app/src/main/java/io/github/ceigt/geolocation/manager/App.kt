@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import io.github.ceigt.geolocation.data.repository.LocalPreferences
 
 class App : Application(), XposedServiceHelper.OnServiceListener {
     private var syncJob: Job? = null
@@ -76,7 +78,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
             } catch (error: Exception) {
                 Log.w(TAG, "Control receiver state unavailable", error)
             }
-            CredentialStore.migratePlaintext(getSharedPreferences(SHARED_PREFS_FILE, MODE_PRIVATE))
+            LocalPreferences.writeMutex.withLock { CredentialStore.migratePlaintext(local) }
         }
     }
 

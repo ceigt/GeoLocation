@@ -19,8 +19,8 @@ internal class WebMapCallbacks {
     var onInteraction: () -> Unit = {}
     var onMapClicked: (Double, Double) -> Unit = { _, _ -> }
     var onZoomChanged: (Double) -> Unit = {}
-    var onSearchResults: (String, String, Boolean) -> Unit = { _, _, _ -> }
-    var onReverseGeocode: (Double, Double, String, Boolean) -> Unit = { _, _, _, _ -> }
+    var onSearchResults: (Int, String, String, Boolean) -> Unit = { _, _, _, _ -> }
+    var onReverseGeocode: (Int, Double, Double, String, Boolean) -> Unit = { _, _, _, _, _ -> }
 }
 
 internal class WebMapBridge(private val callbacks: WebMapCallbacks) {
@@ -64,16 +64,17 @@ internal class WebMapBridge(private val callbacks: WebMapCallbacks) {
     }
 
     @JavascriptInterface
-    fun onSearchResults(query: String, payload: String, success: Boolean) {
+    fun onSearchResults(id: Int, query: String, payload: String, success: Boolean) {
         if (query.length > 1_000 || payload.length > MAX_BRIDGE_PAYLOAD_CHARS) {
-            post { callbacks.onSearchResults(query.take(1_000), "[]", false) }
+            post { callbacks.onSearchResults(id, query.take(1_000), "[]", false) }
             return
         }
-        post { callbacks.onSearchResults(query, payload, success) }
+        post { callbacks.onSearchResults(id, query, payload, success) }
     }
 
     @JavascriptInterface
     fun onReverseGeocodeResult(
+        id: Int,
         latitude: Double,
         longitude: Double,
         payload: String,
@@ -83,7 +84,7 @@ internal class WebMapBridge(private val callbacks: WebMapCallbacks) {
             latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
             payload.length <= MAX_BRIDGE_PAYLOAD_CHARS
         post {
-            callbacks.onReverseGeocode(latitude, longitude, if (valid) payload else "{}", success && valid)
+            callbacks.onReverseGeocode(id, latitude, longitude, if (valid) payload else "{}", success && valid)
         }
     }
 }
