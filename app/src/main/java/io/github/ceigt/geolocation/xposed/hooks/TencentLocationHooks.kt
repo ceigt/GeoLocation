@@ -173,14 +173,14 @@ internal class TencentLocationHooks(
         val config = PreferencesUtil.snapshot()
         if (!config.isPlaying) return original
         val replacements = synchronized(LocationUtil) {
-            LocationUtil.updateLocation(config)
+            val fixValues = LocationUtil.valuesFor(config)
             val coordinateSystem = config.appCoordinateSystems[LocationUtil.targetPackageName] ?: CoordinateSystem.WGS84
             val point = if (coordinateSystem == CoordinateSystem.BD09) {
-                CoordinateTransform.bd09ToGcj02(LocationUtil.latitude, LocationUtil.longitude)
-            } else GeoPoint(LocationUtil.latitude, LocationUtil.longitude)
+                CoordinateTransform.bd09ToGcj02(fixValues.latitude, fixValues.longitude)
+            } else GeoPoint(fixValues.latitude, fixValues.longitude)
             val coarse = if (ApplicationLocationAccess.coarseOnly()) {
                 val fix = android.location.Location("fused").apply {
-                    latitude = point.latitude; longitude = point.longitude; accuracy = LocationUtil.accuracy
+                    latitude = point.latitude; longitude = point.longitude; accuracy = fixValues.accuracy
                 }
                 SystemLocationPrivacy.coarseFallback(fix, LocationUtil.targetPackageName.orEmpty())
             } else null
@@ -190,9 +190,9 @@ internal class TencentLocationHooks(
                 put("getTime", System.currentTimeMillis())
                 put("getCoordinateType", if (coordinateSystem == CoordinateSystem.WGS84) TENCENT_COORDINATE_WGS84 else TENCENT_COORDINATE_GCJ02)
                 put("isMockGps", 0)
-                if (config.useAltitude) put("getAltitude", LocationUtil.altitude)
-                if (config.useAccuracy) put("getAccuracy", LocationUtil.accuracy)
-                if (config.useSpeed) put("getSpeed", LocationUtil.speed)
+                if (config.useAltitude) put("getAltitude", fixValues.altitude)
+                if (config.useAccuracy) put("getAccuracy", fixValues.accuracy)
+                if (config.useSpeed) put("getSpeed", fixValues.speed)
                 if (coarse != null) {
                     put("getAccuracy", coarse.accuracy)
                     put("getAltitude", 0.0)

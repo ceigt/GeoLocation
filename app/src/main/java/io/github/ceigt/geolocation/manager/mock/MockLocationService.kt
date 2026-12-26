@@ -1,6 +1,5 @@
 package io.github.ceigt.geolocation.manager.mock
 
-import io.github.ceigt.geolocation.manager.playback.RuntimeState
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,12 +17,12 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.annotation.RequiresApi
-import io.github.ceigt.geolocation.data.JsonCodec
 import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.DEFAULT_ACCURACY
+import io.github.ceigt.geolocation.data.JsonCodec
 import io.github.ceigt.geolocation.data.KEY_ACCURACY
 import io.github.ceigt.geolocation.data.KEY_ENABLE_MOCK_PROVIDER
 import io.github.ceigt.geolocation.data.KEY_IS_PLAYING
@@ -31,8 +30,9 @@ import io.github.ceigt.geolocation.data.KEY_LAST_CLICKED_LOCATION
 import io.github.ceigt.geolocation.data.KEY_USE_ACCURACY
 import io.github.ceigt.geolocation.data.SHARED_PREFS_FILE
 import io.github.ceigt.geolocation.data.model.LastClickedLocation
-import java.util.concurrent.TimeUnit
 import io.github.ceigt.geolocation.data.repository.PreferenceSync
+import io.github.ceigt.geolocation.manager.playback.RuntimeState
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -250,7 +250,7 @@ class MockLocationService : Service() {
 
     companion object {
         private val runtimeState = MutableStateFlow(RuntimeState.STOPPED)
-        val state = runtimeState.asStateFlow()
+        internal val state = runtimeState.asStateFlow()
         private val worker by lazy { Handler(HandlerThread("GeoLocationMockProvider").apply { start() }.looper) }
 
         private fun recordFailure(context: Context) {

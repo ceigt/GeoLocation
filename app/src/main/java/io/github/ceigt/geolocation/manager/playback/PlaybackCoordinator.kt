@@ -9,7 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** A single command queue for map, settings, favorites and authorized broadcasts.
+/** Serialize playback commands for the map, settings, favorites and authorized broadcasts.
  * A failed commit never reaches the service. Once accepted, finish reconciliation
  * even if the caller leaves its screen.
  */

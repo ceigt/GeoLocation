@@ -2,35 +2,35 @@ package io.github.ceigt.geolocation.manager
 
 import android.app.Application
 import android.os.Build
+import android.util.Log
+import io.github.ceigt.geolocation.data.REMOTE_PREFS_GROUP
+import io.github.ceigt.geolocation.data.SHARED_PREFS_FILE
+import io.github.ceigt.geolocation.data.applicationHookTargets
+import io.github.ceigt.geolocation.data.repository.CredentialStore
+import io.github.ceigt.geolocation.data.repository.PreferenceSync
+import io.github.ceigt.geolocation.data.repository.PreferencesRepository
 import io.github.ceigt.geolocation.manager.control.BroadcastControl
 import io.github.ceigt.geolocation.manager.control.ControlReceiver
 import io.github.ceigt.geolocation.manager.mock.MockLocationService
 import io.github.ceigt.geolocation.manager.playback.PlaybackCoordinator
 import io.github.ceigt.geolocation.manager.playback.status
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import android.util.Log
-import io.github.ceigt.geolocation.data.REMOTE_PREFS_GROUP
-import io.github.ceigt.geolocation.data.SHARED_PREFS_FILE
-import io.github.ceigt.geolocation.data.applicationHookTargets
-import io.github.ceigt.geolocation.data.repository.PreferenceSync
-import io.github.ceigt.geolocation.data.repository.PreferencesRepository
-import io.github.ceigt.geolocation.data.repository.CredentialStore
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 
 class App : Application(), XposedServiceHelper.OnServiceListener {
     private var syncJob: Job? = null
@@ -64,7 +64,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
         combine(preferences.playbackSettings(), serviceState, syncError, MockLocationService.state) {
                 settings, bound, failed, provider ->
             settings.status(sdk, bound != null, failed, provider)
-        }.stateIn(applicationScope, SharingStarted.WhileSubscribed(5_000), initial)
+        }.stateIn(applicationScope, SharingStarted.Eagerly, initial)
     }
 
     override fun onCreate() {

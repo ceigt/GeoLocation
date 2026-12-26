@@ -1,20 +1,19 @@
 package io.github.ceigt.geolocation.manager.ui.map
 
-import io.github.ceigt.geolocation.data.geo.GeoPoint
-
 import android.app.Application
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.ceigt.geolocation.R
+import io.github.ceigt.geolocation.data.geo.GeoPoint
 import io.github.ceigt.geolocation.data.model.FavoriteLocation
 import io.github.ceigt.geolocation.manager.App
+import io.github.ceigt.geolocation.manager.playback.PlaybackPhase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import io.github.ceigt.geolocation.manager.playback.PlaybackPhase
 
 /**
  * Sealed classes to represent different dialog states

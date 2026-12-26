@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +44,8 @@ import io.github.ceigt.geolocation.data.WORLD_MAP_ZOOM
 import io.github.ceigt.geolocation.data.geo.GeoPoint
 import io.github.ceigt.geolocation.manager.ui.map.LoadingState
 import io.github.ceigt.geolocation.manager.ui.map.MapViewModel
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.delay
-import androidx.compose.runtime.SideEffect
+import kotlinx.coroutines.flow.collect
 
 @Composable
 fun MapViewContainer(

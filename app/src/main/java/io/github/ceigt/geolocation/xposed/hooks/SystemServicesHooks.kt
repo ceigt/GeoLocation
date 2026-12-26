@@ -29,9 +29,6 @@ class SystemServicesHooks(
 
     private companion object {
         const val LOG_SYSTEM_LOCATION_EVENTS = false
-        const val ENABLE_SYSTEM_NETWORK_IDENTITY_GUARDS = true
-        const val ENABLE_RISKY_SYSTEM_IDENTITY_HOOKS = false
-        const val MAX_PACKAGE_SCAN_DEPTH = 5
         const val FUSED_PROVIDER = "fused"
     }
 
@@ -61,15 +58,7 @@ class SystemServicesHooks(
         initialize("Current location") { hookCurrentLocation(classLoader) }
         initialize("Location dispatch") { hookLocationDispatch(classLoader) }
         initialize("MIUI adapter") { hookMiuiLocationServices(classLoader) }
-        if (ENABLE_SYSTEM_NETWORK_IDENTITY_GUARDS) {
-            initialize("Wi-Fi identity") { hookWifiServices(classLoader) }
-        }
-        if (ENABLE_RISKY_SYSTEM_IDENTITY_HOOKS) {
-            hookGnssRegistration(classLoader)
-            hookGeofence(classLoader)
-        } else {
-            module.log(Log.INFO, tag, "Skipping GNSS/Wi-Fi/geofence hooks in stability mode.")
-        }
+        initialize("Wi-Fi identity") { hookWifiServices(classLoader) }
         module.log(Log.INFO, tag, "System hook setup finished; delivery requires runtime verification")
     }
 
@@ -235,8 +224,8 @@ class SystemServicesHooks(
         if (!config.enableSystemHooks || !config.isPlaying) return chain.proceed()
 
         val receivingPackages = linkedSetOf<String>().apply {
-            addAll(collectPackageNames(chain.thisObject))
-            chain.args.forEach { addAll(collectPackageNames(it)) }
+            addAll(packageReader.collectPackageNames(chain.thisObject))
+            chain.args.forEach { addAll(packageReader.collectPackageNames(it)) }
         }
         val targetPackage = selectSystemTargetPackage(receivingPackages, config.targetApps)
             ?: return chain.proceed()
@@ -282,38 +271,6 @@ class SystemServicesHooks(
 
         reportOnce("Replaced $source payload for $targetPackage")
         return chain.proceed(newArgs)
-    }
-
-    private fun hookGnssRegistration(classLoader: ClassLoader) {
-        val serviceClasses = listOfNotNull(
-            findClass(classLoader, "com.android.server.location.gnss.GnssManagerService"),
-            findClass(
-                classLoader,
-                "com.android.server.location.LocationManagerService",
-                "com.android.server.LocationManagerService"
-            )
-        ).distinct()
-
-        val methodsToBlock = listOf(
-            "addGnssBatchingCallback",
-            "addGnssMeasurementsListener",
-            "addGnssNavigationMessageListener",
-            "addGnssAntennaInfoListener",
-            "registerGnssNmeaCallback"
-        )
-
-        serviceClasses.forEach { serviceClass ->
-            methodsToBlock.forEach { methodName ->
-                hookAll(serviceClass, methodName) { chain ->
-                    if (shouldSpoofArgs(chain.args)) {
-                        logSystemLocationEvent { "Blocked $methodName while spoofing is enabled." }
-                        defaultReturnValue(chain.executable as? Method)
-                    } else {
-                        chain.proceed()
-                    }
-                }
-            }
-        }
     }
 
     private fun hookWifiServices(classLoader: ClassLoader) {
@@ -415,23 +372,6 @@ class SystemServicesHooks(
         val networkId: Int
     )
 
-    private fun hookGeofence(classLoader: ClassLoader) {
-        val serviceClass = findClass(
-            classLoader,
-            "com.android.server.location.LocationManagerService",
-            "com.android.server.LocationManagerService"
-        ) ?: return
-
-        hookAll(serviceClass, "requestGeofence") { chain ->
-            if (shouldSpoofArgs(chain.args)) {
-                logSystemLocationEvent { "Blocked geofence registration while spoofing is enabled." }
-                defaultReturnValue(chain.executable as? Method)
-            } else {
-                chain.proceed()
-            }
-        }
-    }
-
     private fun isXiaomiFamilyDevice(): Boolean {
         val markers = listOf("xiaomi", "redmi", "poco")
         val buildInfo = listOf(
@@ -481,6 +421,7 @@ class SystemServicesHooks(
     }
 
     private val members = ReflectionCache()
+    private val packageReader = FrameworkPackageReader(members)
 
     private fun findField(clazz: Class<*>, fieldName: String): Field? = members.field(clazz, fieldName)
 
@@ -493,136 +434,12 @@ class SystemServicesHooks(
     private fun targetPackageFrom(args: List<Any?>?): String? {
         val config = PreferencesUtil.snapshot()
         if (!config.enableSystemHooks || !config.isPlaying) return null
-        val packages = args.orEmpty().flatMap(::collectPackageNames).toSet()
+        val packages = args.orEmpty().flatMap(packageReader::collectPackageNames).toSet()
         return selectSystemTargetPackage(packages, config.targetApps)
-    }
-
-    private fun collectPackageNames(value: Any?): Set<String> {
-        return collectPackageNames(value, mutableSetOf(), 0)
-    }
-
-    private fun collectPackageNames(value: Any?, visited: MutableSet<Int>, depth: Int): Set<String> {
-        if (value == null || depth > MAX_PACKAGE_SCAN_DEPTH) return emptySet()
-        if (value is String) return setOfNotNull(value.takeIf(::looksLikePackageName))
-
-        val identity = System.identityHashCode(value)
-        if (!visited.add(identity)) return emptySet()
-
-        val packageNames = linkedSetOf<String>()
-
-        if (value is Iterable<*>) {
-            value.forEach { packageNames += collectPackageNames(it, visited, depth + 1) }
-            return packageNames
-        }
-
-        if (value is Map<*, *>) {
-            value.forEach { (key, mapValue) ->
-                packageNames += collectPackageNames(key, visited, depth + 1)
-                packageNames += collectPackageNames(mapValue, visited, depth + 1)
-            }
-            return packageNames
-        }
-
-        packageNames += collectWorkSourcePackageNames(value)
-
-        listOf(
-            "mPackageName",
-            "packageName",
-            "callingPackage",
-            "mCallingPackage",
-            "mCallerPackageName",
-            "callerPackageName",
-            "mOpPackageName",
-            "opPackageName"
-        ).forEach { fieldName ->
-            val packageName = findField(value.javaClass, fieldName)?.get(value) as? String
-            packageName?.takeIf(::looksLikePackageName)?.let(packageNames::add)
-        }
-
-        listOf(
-            "getPackageName",
-            "getCallingPackage",
-            "getCallerPackageName",
-            "getOpPackageName"
-        ).forEach { methodName ->
-            val packageName = runCatching {
-                findMethod(value.javaClass, methodName)?.invoke(value) as? String
-            }.getOrNull()
-            packageName?.takeIf(::looksLikePackageName)?.let(packageNames::add)
-        }
-
-        listOf(
-            "mIdentity",
-            "mCallerIdentity",
-            "callerIdentity",
-            "identity",
-            "mCallingIdentity",
-            "callingIdentity",
-            "mAttributionSource",
-            "attributionSource",
-            "mNext",
-            "next",
-            "mWorkSource",
-            "workSource",
-            "mRequest",
-            "request",
-            "mLocationRequest",
-            "locationRequest",
-            "mListener",
-            "listener",
-            "mKey",
-            "key",
-            "mOwner",
-            "owner",
-            "mRegistration",
-            "registration"
-        ).forEach { fieldName ->
-            packageNames += collectPackageNames(findField(value.javaClass, fieldName)?.get(value), visited, depth + 1)
-        }
-
-        listOf(
-            "getAttributionSource",
-            "getIdentity",
-            "getNext",
-            "getWorkSource",
-            "getLocationRequest",
-            "getListener",
-            "getKey",
-            "getOwner"
-        ).forEach { methodName ->
-            val nestedValue = runCatching {
-                findMethod(value.javaClass, methodName)?.invoke(value)
-            }.getOrNull()
-            packageNames += collectPackageNames(nestedValue, visited, depth + 1)
-        }
-
-        return packageNames
-    }
-
-    private fun collectWorkSourcePackageNames(value: Any): Set<String> {
-        if (value.javaClass.name != "android.os.WorkSource") return emptySet()
-
-        val packageNames = linkedSetOf<String>()
-        val size = runCatching {
-            findMethod(value.javaClass, "size")?.invoke(value) as? Int
-        }.getOrNull() ?: return emptySet()
-
-        repeat(size) { index ->
-            val name = runCatching {
-                findMethod(value.javaClass, "getName", Integer.TYPE)?.invoke(value, index) as? String
-            }.getOrNull()
-            name?.takeIf(::looksLikePackageName)?.let(packageNames::add)
-        }
-
-        return packageNames
     }
 
     private fun findMethod(clazz: Class<*>, methodName: String, vararg parameterTypes: Class<*>): Method? =
         members.method(clazz, methodName, *parameterTypes)
-
-    private fun looksLikePackageName(value: String?): Boolean {
-        return value != null && "." in value && !value.startsWith("android.location.")
-    }
 
     private fun copyLocationContainer(value: Any?, targetPackage: String?): Any? {
         // Provider results can be shared between registrations and the last-fix cache.

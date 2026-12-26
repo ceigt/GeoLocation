@@ -109,7 +109,6 @@ class PreferencesRepository internal constructor(
     suspend fun saveUseAccuracy(useAccuracy: Boolean) {
         editHookSetting { putBoolean(KEY_USE_ACCURACY, useAccuracy) }
     }
-    fun getUseAccuracy(): Boolean = localPrefs.getBoolean(KEY_USE_ACCURACY, DEFAULT_USE_ACCURACY)
 
     fun getAccuracyFlow(): Flow<Double> = local.observe(KEY_ACCURACY) { readLocalDouble(KEY_ACCURACY, DEFAULT_ACCURACY) }
     suspend fun saveAccuracy(accuracy: Double) {
@@ -122,7 +121,6 @@ class PreferencesRepository internal constructor(
     // region Use Altitude / Altitude (hook-shared)
     fun getUseAltitudeFlow(): Flow<Boolean> = local.observe(KEY_USE_ALTITUDE) { it.getBoolean(KEY_USE_ALTITUDE, DEFAULT_USE_ALTITUDE) }
     suspend fun saveUseAltitude(useAltitude: Boolean) = editHookSetting { putBoolean(KEY_USE_ALTITUDE, useAltitude) }
-    fun getUseAltitude(): Boolean = localPrefs.getBoolean(KEY_USE_ALTITUDE, DEFAULT_USE_ALTITUDE)
 
     fun getAltitudeFlow(): Flow<Double> = local.observe(KEY_ALTITUDE) { readLocalDouble(KEY_ALTITUDE, DEFAULT_ALTITUDE) }
     suspend fun saveAltitude(altitude: Double) = editHookSetting { putLong(KEY_ALTITUDE, java.lang.Double.doubleToRawLongBits(altitude)) }
@@ -132,45 +130,36 @@ class PreferencesRepository internal constructor(
     // region Use Randomize / Randomize Radius (hook-shared)
     fun getUseRandomizeFlow(): Flow<Boolean> = local.observe(KEY_USE_RANDOMIZE) { it.getBoolean(KEY_USE_RANDOMIZE, DEFAULT_USE_RANDOMIZE) }
     suspend fun saveUseRandomize(randomize: Boolean) = editHookSetting { putBoolean(KEY_USE_RANDOMIZE, randomize) }
-    fun getUseRandomize(): Boolean = localPrefs.getBoolean(KEY_USE_RANDOMIZE, DEFAULT_USE_RANDOMIZE)
 
     fun getRandomizeRadiusFlow(): Flow<Double> = local.observe(KEY_RANDOMIZE_RADIUS) { readLocalDouble(KEY_RANDOMIZE_RADIUS, DEFAULT_RANDOMIZE_RADIUS) }
     suspend fun saveRandomizeRadius(radius: Double) = editHookSetting { putLong(KEY_RANDOMIZE_RADIUS, java.lang.Double.doubleToRawLongBits(radius)) }
-    fun getRandomizeRadius(): Double = readLocalDouble(KEY_RANDOMIZE_RADIUS, DEFAULT_RANDOMIZE_RADIUS)
     // endregion
 
     // region Vertical Accuracy (hook-shared)
     fun getUseVerticalAccuracyFlow(): Flow<Boolean> = local.observe(KEY_USE_VERTICAL_ACCURACY) { it.getBoolean(KEY_USE_VERTICAL_ACCURACY, DEFAULT_USE_VERTICAL_ACCURACY) }
     suspend fun saveUseVerticalAccuracy(useVerticalAccuracy: Boolean) = editHookSetting { putBoolean(KEY_USE_VERTICAL_ACCURACY, useVerticalAccuracy) }
-    fun getUseVerticalAccuracy(): Boolean = localPrefs.getBoolean(KEY_USE_VERTICAL_ACCURACY, DEFAULT_USE_VERTICAL_ACCURACY)
 
     fun getVerticalAccuracyFlow(): Flow<Float> = local.observe(KEY_VERTICAL_ACCURACY) { it.getFloat(KEY_VERTICAL_ACCURACY, DEFAULT_VERTICAL_ACCURACY) }
     suspend fun saveVerticalAccuracy(verticalAccuracy: Float) = editHookSetting { putFloat(KEY_VERTICAL_ACCURACY, verticalAccuracy) }
-    fun getVerticalAccuracy(): Float = localPrefs.getFloat(KEY_VERTICAL_ACCURACY, DEFAULT_VERTICAL_ACCURACY)
     // endregion
 
     // region Mean Sea Level (hook-shared)
     fun getUseMeanSeaLevelFlow(): Flow<Boolean> = local.observe(KEY_USE_MEAN_SEA_LEVEL) { it.getBoolean(KEY_USE_MEAN_SEA_LEVEL, DEFAULT_USE_MEAN_SEA_LEVEL) }
     suspend fun saveUseMeanSeaLevel(useMeanSeaLevel: Boolean) = editHookSetting { putBoolean(KEY_USE_MEAN_SEA_LEVEL, useMeanSeaLevel) }
-    fun getUseMeanSeaLevel(): Boolean = localPrefs.getBoolean(KEY_USE_MEAN_SEA_LEVEL, DEFAULT_USE_MEAN_SEA_LEVEL)
 
     fun getMeanSeaLevelFlow(): Flow<Double> = local.observe(KEY_MEAN_SEA_LEVEL) { readLocalDouble(KEY_MEAN_SEA_LEVEL, DEFAULT_MEAN_SEA_LEVEL) }
     suspend fun saveMeanSeaLevel(meanSeaLevel: Double) = editHookSetting { putLong(KEY_MEAN_SEA_LEVEL, java.lang.Double.doubleToRawLongBits(meanSeaLevel)) }
-    fun getMeanSeaLevel(): Double = readLocalDouble(KEY_MEAN_SEA_LEVEL, DEFAULT_MEAN_SEA_LEVEL)
 
     fun getUseMeanSeaLevelAccuracyFlow(): Flow<Boolean> = local.observe(KEY_USE_MEAN_SEA_LEVEL_ACCURACY) { it.getBoolean(KEY_USE_MEAN_SEA_LEVEL_ACCURACY, DEFAULT_USE_MEAN_SEA_LEVEL_ACCURACY) }
     suspend fun saveUseMeanSeaLevelAccuracy(useMeanSeaLevelAccuracy: Boolean) = editHookSetting { putBoolean(KEY_USE_MEAN_SEA_LEVEL_ACCURACY, useMeanSeaLevelAccuracy) }
-    fun getUseMeanSeaLevelAccuracy(): Boolean = localPrefs.getBoolean(KEY_USE_MEAN_SEA_LEVEL_ACCURACY, DEFAULT_USE_MEAN_SEA_LEVEL_ACCURACY)
 
     fun getMeanSeaLevelAccuracyFlow(): Flow<Float> = local.observe(KEY_MEAN_SEA_LEVEL_ACCURACY) { it.getFloat(KEY_MEAN_SEA_LEVEL_ACCURACY, DEFAULT_MEAN_SEA_LEVEL_ACCURACY) }
     suspend fun saveMeanSeaLevelAccuracy(meanSeaLevelAccuracy: Float) = editHookSetting { putFloat(KEY_MEAN_SEA_LEVEL_ACCURACY, meanSeaLevelAccuracy) }
-    fun getMeanSeaLevelAccuracy(): Float = localPrefs.getFloat(KEY_MEAN_SEA_LEVEL_ACCURACY, DEFAULT_MEAN_SEA_LEVEL_ACCURACY)
     // endregion
 
     // region Speed (hook-shared)
     fun getUseSpeedFlow(): Flow<Boolean> = local.observe(KEY_USE_SPEED) { it.getBoolean(KEY_USE_SPEED, DEFAULT_USE_SPEED) }
     suspend fun saveUseSpeed(useSpeed: Boolean) = editHookSetting { putBoolean(KEY_USE_SPEED, useSpeed) }
-    fun getUseSpeed(): Boolean = localPrefs.getBoolean(KEY_USE_SPEED, DEFAULT_USE_SPEED)
 
     fun getSpeedFlow(): Flow<Float> = local.observe(KEY_SPEED) { it.getFloat(KEY_SPEED, DEFAULT_SPEED) }
     suspend fun saveSpeed(speed: Float) = editHookSetting { putFloat(KEY_SPEED, speed) }
@@ -178,11 +167,9 @@ class PreferencesRepository internal constructor(
 
     fun getUseSpeedAccuracyFlow(): Flow<Boolean> = local.observe(KEY_USE_SPEED_ACCURACY) { it.getBoolean(KEY_USE_SPEED_ACCURACY, DEFAULT_USE_SPEED_ACCURACY) }
     suspend fun saveUseSpeedAccuracy(useSpeedAccuracy: Boolean) = editHookSetting { putBoolean(KEY_USE_SPEED_ACCURACY, useSpeedAccuracy) }
-    fun getUseSpeedAccuracy(): Boolean = localPrefs.getBoolean(KEY_USE_SPEED_ACCURACY, DEFAULT_USE_SPEED_ACCURACY)
 
     fun getSpeedAccuracyFlow(): Flow<Float> = local.observe(KEY_SPEED_ACCURACY) { it.getFloat(KEY_SPEED_ACCURACY, DEFAULT_SPEED_ACCURACY) }
     suspend fun saveSpeedAccuracy(speedAccuracy: Float) = editHookSetting { putFloat(KEY_SPEED_ACCURACY, speedAccuracy) }
-    fun getSpeedAccuracy(): Float = localPrefs.getFloat(KEY_SPEED_ACCURACY, DEFAULT_SPEED_ACCURACY)
     // endregion
 
     /** Both mode flags and any required stop must be in the same commit. */
@@ -198,7 +185,6 @@ class PreferencesRepository internal constructor(
     // region Hide Fake Location Toast (hook-shared)
     fun getHideFakeLocationToastFlow(): Flow<Boolean> = local.observe(KEY_HIDE_FAKE_LOCATION_TOAST) { it.getBoolean(KEY_HIDE_FAKE_LOCATION_TOAST, DEFAULT_HIDE_FAKE_LOCATION_TOAST) }
     suspend fun saveHideFakeLocationToast(hideFakeLocationToast: Boolean) = editHookSetting { putBoolean(KEY_HIDE_FAKE_LOCATION_TOAST, hideFakeLocationToast) }
-    fun getHideFakeLocationToast(): Boolean = localPrefs.getBoolean(KEY_HIDE_FAKE_LOCATION_TOAST, DEFAULT_HIDE_FAKE_LOCATION_TOAST)
     // endregion
 
     // region Language (local; shared with LocaleController)

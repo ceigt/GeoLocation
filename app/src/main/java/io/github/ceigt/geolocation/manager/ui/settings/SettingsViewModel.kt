@@ -1,13 +1,13 @@
 //SettingsViewModel.kt
 package io.github.ceigt.geolocation.manager.ui.settings
 
-import io.github.ceigt.geolocation.manager.SettingsWriter
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.ceigt.geolocation.data.*
-import io.github.ceigt.geolocation.manager.playback.LocationMode
 import io.github.ceigt.geolocation.manager.App
+import io.github.ceigt.geolocation.manager.SettingsWriter
+import io.github.ceigt.geolocation.manager.playback.LocationMode
 import kotlinx.coroutines.flow.*
 
 /** One-shot messages surfaced to the settings UI. */
