@@ -56,8 +56,8 @@ import io.github.ceigt.geolocation.R
 import io.github.ceigt.geolocation.data.DEFAULT_MAP_ZOOM
 import io.github.ceigt.geolocation.data.MapProvider
 import io.github.ceigt.geolocation.data.WORLD_MAP_ZOOM
-import io.github.ceigt.geolocation.manager.ui.map.CoordinateTransform
-import io.github.ceigt.geolocation.manager.ui.map.GeoPoint
+import io.github.ceigt.geolocation.data.geo.CoordinateTransform
+import io.github.ceigt.geolocation.data.geo.GeoPoint
 import io.github.ceigt.geolocation.manager.ui.map.LoadingState
 import io.github.ceigt.geolocation.manager.ui.map.MapViewModel
 import io.github.ceigt.geolocation.manager.ui.map.PlaceSearchResult

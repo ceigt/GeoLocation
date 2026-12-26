@@ -1,4 +1,4 @@
-package io.github.ceigt.geolocation.manager.ui.map
+package io.github.ceigt.geolocation.data.geo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

@@ -1,4 +1,4 @@
-package io.github.ceigt.geolocation.manager.ui.map
+package io.github.ceigt.geolocation.data.geo
 
 /** Coordinates stored by GeoLocation are always WGS-84. */
 data class GeoPoint(

@@ -18,8 +18,8 @@ import io.github.ceigt.geolocation.data.DEFAULT_VERTICAL_ACCURACY
 import io.github.ceigt.geolocation.data.CoordinateSystem
 import io.github.ceigt.geolocation.data.PI
 import io.github.ceigt.geolocation.data.RADIUS_EARTH
-import io.github.ceigt.geolocation.manager.ui.map.CoordinateTransform
-import io.github.ceigt.geolocation.manager.ui.map.GeoPoint
+import io.github.ceigt.geolocation.data.geo.CoordinateTransform
+import io.github.ceigt.geolocation.data.geo.GeoPoint
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.util.Random
 import kotlin.math.asin

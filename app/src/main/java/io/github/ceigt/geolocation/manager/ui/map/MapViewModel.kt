@@ -1,5 +1,7 @@
 package io.github.ceigt.geolocation.manager.ui.map
 
+import io.github.ceigt.geolocation.data.geo.GeoPoint
+
 import android.app.Application
 import io.github.ceigt.geolocation.data.SystemHookSupport
 import androidx.annotation.StringRes

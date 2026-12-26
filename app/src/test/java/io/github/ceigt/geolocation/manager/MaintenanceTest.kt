@@ -1,7 +1,7 @@
 package io.github.ceigt.geolocation.manager
 
 import io.github.ceigt.geolocation.data.SystemHookSupport
-import io.github.ceigt.geolocation.manager.ui.map.GeoPoint
+import io.github.ceigt.geolocation.data.geo.GeoPoint
 import io.github.ceigt.geolocation.manager.ui.map.MapViewModel
 import io.github.ceigt.geolocation.manager.ui.map.components.isUsableDeviceFix
 import io.github.ceigt.geolocation.manager.ui.targetapps.TargetAppItem

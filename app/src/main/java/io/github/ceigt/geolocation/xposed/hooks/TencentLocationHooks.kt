@@ -10,8 +10,8 @@ import java.lang.reflect.InvocationHandler
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
-import io.github.ceigt.geolocation.manager.ui.map.CoordinateTransform
-import io.github.ceigt.geolocation.manager.ui.map.GeoPoint
+import io.github.ceigt.geolocation.data.geo.CoordinateTransform
+import io.github.ceigt.geolocation.data.geo.GeoPoint
 
 /**
  * Adapts Tencent Location SDK callbacks used by WeChat and WeCom.
