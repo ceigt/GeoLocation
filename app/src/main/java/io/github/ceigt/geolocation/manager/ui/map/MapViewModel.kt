@@ -27,14 +27,6 @@ sealed class DialogState {
     object Visible : DialogState()
 }
 
-/**
- * Sealed class to represent different loading states
- */
-sealed class LoadingState {
-    object Loading : LoadingState()
-    object Loaded : LoadingState()
-}
-
 data class PlaceSearchResult(
     val name: String,
     val address: String,
@@ -50,7 +42,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val preferencesRepository = app.preferences
     private val searches = RequestSlot<String>()
     private var placeSearchTimeoutJob: Job? = null
-    private val addresses = RequestSlot<GeoPoint>()
+    private val addresses = AddressRequests<GeoPoint>()
+    internal val searchCity: String get() = addresses.city
     private var reverseGeocodeJob: Job? = null
     private var mapActive = false
     private var mapQuotaDialogShownThisSession = false
@@ -91,7 +84,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val hookStatus: String? = null,
         val lastClickedLocation: GeoPoint? = null,
         val userLocation: GeoPoint? = null,
-        val loadingState: LoadingState = LoadingState.Loading,
+        val searchEnabled: Boolean = false,
         val mapZoom: Double? = null,
         val addToFavoritesState: FavoritesInputState = FavoritesInputState(),
         val addToFavoritesDialogState: DialogState = DialogState.Hidden,
@@ -197,6 +190,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     _playbackNotice.tryEmit(
                         when {
                             start -> R.string.simulation_request_submitted
+                            saved.hookStopPending -> R.string.hook_stop_unconfirmed
                             saved.stopPending && !saved.mock -> R.string.stop_pending_sync
                             saved.mock -> R.string.mock_stop_requested
                             else -> R.string.stop_settings_synced
@@ -218,12 +212,15 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var resolvedAt: Long? = null
 
     fun onMapEntered(provider: MapProvider) {
+        if (mapActive && lastProvider == provider) return
         if (lastProvider != provider) {
             resolvedAt = null
+            addresses.clear()
             clearPlaceSearch()
             lastProvider = provider
         }
         mapActive = true
+        _uiState.update { it.copy(searchEnabled = true) }
         val state = _uiState.value
         if (state.selectedLocationAddress == null || !addressFresh(resolvedAt, android.os.SystemClock.elapsedRealtime())) {
             state.lastClickedLocation?.let(::resolveSelectedLocationAddress)
@@ -235,13 +232,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         searches.clear()
         placeSearchTimeoutJob?.cancel()
         placeSearchTimeoutJob = null
-        addresses.clear()
+        addresses.cancelPending()
         reverseGeocodeJob?.cancel()
         reverseGeocodeJob = null
         while (placeSearchRequests.tryReceive().isSuccess) Unit
         while (reverseGeocodeRequests.tryReceive().isSuccess) Unit
         _uiState.update {
             it.copy(
+                searchEnabled = false,
                 isPlaceSearchLoading = false,
                 isSelectedLocationAddressLoading = false
             )
@@ -328,6 +326,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun searchPlace() {
+        if (!mapActive) return
         val requestedQuery = _uiState.value.placeSearchQuery.trim()
         if (requestedQuery.isBlank()) {
             _uiState.update {
@@ -349,13 +348,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
         val request = searches.start(requestedQuery)
         if (placeSearchRequests.trySend(request).isFailure) {
-            _uiState.update {
-                it.copy(
-                    isPlaceSearchLoading = false,
-                    placeSearchResults = emptyList(),
-                    placeSearchErrorMessageRes = R.string.map_search_error
-                )
-            }
+            onPlaceSearchFailed(request.id, requestedQuery)
         } else {
             placeSearchTimeoutJob?.cancel()
             placeSearchTimeoutJob = viewModelScope.launch {
@@ -417,15 +410,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _centerMapEvent.emit(Unit)
         }
-    }
-
-    fun setLoadingStarted() {
-        _uiState.update { it.copy(loadingState = LoadingState.Loading) }
-    }
-
-    // Set loading finished
-    fun setLoadingFinished() {
-        _uiState.update { it.copy(loadingState = LoadingState.Loaded) }
     }
 
     fun showMapQuotaDialog() {
@@ -555,10 +539,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         id: Int,
         location: GeoPoint,
         address: String?,
-        poiTitle: String?
+        poiTitle: String?,
+        city: String
     ) {
-        if (!mapActive || !addresses.finish(id, location)) return
-        if (_uiState.value.lastClickedLocation != location) return
+        if (!mapActive || _uiState.value.lastClickedLocation != location) return
+        if (!addresses.finish(id, location, if (address.isNullOrBlank()) "" else city)) return
         reverseGeocodeJob?.cancel()
 
         resolvedAt = android.os.SystemClock.elapsedRealtime()

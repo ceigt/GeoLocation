@@ -27,7 +27,7 @@ internal class PlaybackCoordinator(
 
     private suspend fun reconcile(refreshOnly: Boolean = false): PlaybackSettings {
         val saved = preferences.currentPlayback()
-        val enabled = saved.requested && saved.mock
+        val enabled = saved.requested && saved.mock && !saved.hookStopPending
         if (enabled || !refreshOnly) {
             try {
                 syncProvider(enabled)
@@ -59,7 +59,7 @@ internal class PlaybackCoordinator(
 
     private suspend fun changeRequested(enabled: Boolean): PlaybackSettings {
         if (enabled) {
-            check(!SystemHookSupport.blocked(sdk, preferences.currentPlayback().system))
+            checkStartAllowed()
             val point = preferences.getLastClickedLocation()
             require(point != null && point.latitude in -90.0..90.0 && point.longitude in -180.0..180.0) {
                 "Select a valid location before starting simulation"
@@ -73,20 +73,27 @@ internal class PlaybackCoordinator(
         val system = mode == LocationMode.SYSTEM_HOOK
         require(!SystemHookSupport.blocked(sdk, system))
         val previous = preferences.currentPlayback()
-        val stop = SystemHookSupport.blocked(sdk, previous.system) ||
-            (previous.requested && previous.mock != (mode == LocationMode.MOCK_PROVIDER) && previous.pending)
-        preferences.setMode(mode == LocationMode.MOCK_PROVIDER, system, stop)
-        val saved = preferences.currentPlayback()
-        if (saved.requested && saved.mock && !previous.mock && saved.pending) {
-            // Do not start a second source while the first still has unsynced settings.
-            preferences.setRequested(false)
+        val mock = mode == LocationMode.MOCK_PROVIDER
+        val handover = previous.requested && !previous.mock && mock
+        val stop = previous.hookStopPending || SystemHookSupport.blocked(sdk, previous.system) ||
+            (previous.requested && previous.mock != mock && previous.pending)
+        // Persist a stopped state before starting a different provider. A process
+        // death or failed remote commit must leave the new source stopped.
+        preferences.setMode(mock, system, stop || handover)
+        if (handover && !stop && !preferences.currentPlayback().hookStopPending) {
+            preferences.setRequested(true)
         }
         reconcile()
         Unit
     }
 
+    private fun checkStartAllowed() {
+        val state = preferences.currentPlayback()
+        check(!state.hookStopPending && !SystemHookSupport.blocked(sdk, state.system))
+    }
+
     suspend fun applyControlPoint(point: LastClickedLocation, accuracy: Float?, start: Boolean) = serialized {
-        if (start) check(!SystemHookSupport.blocked(sdk, preferences.currentPlayback().system))
+        if (start) checkStartAllowed()
         preferences.saveControlPoint(point, accuracy, start)
         reconcile(refreshOnly = !start)
     }

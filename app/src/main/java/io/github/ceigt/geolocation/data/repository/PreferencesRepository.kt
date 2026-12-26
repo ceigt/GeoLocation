@@ -62,7 +62,8 @@ class PreferencesRepository internal constructor(
     // region Is Playing (hook-shared)
     // A mode switch edits several keys in one commit. Read them from one snapshot.
     internal fun playbackSettings(): Flow<PlaybackSettings> = local.observe(
-        KEY_IS_PLAYING, KEY_ENABLE_MOCK_PROVIDER, KEY_ENABLE_SYSTEM_HOOKS, PreferenceSync.PENDING
+        KEY_IS_PLAYING, KEY_ENABLE_MOCK_PROVIDER, KEY_ENABLE_SYSTEM_HOOKS, PreferenceSync.PENDING,
+        PreferenceSync.HOOK_STOP_PENDING
     ) { PlaybackSettings.from(it.all) }
 
     internal fun currentPlayback() = PlaybackSettings.from(localPrefs.all)

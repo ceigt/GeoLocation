@@ -2,7 +2,13 @@ package io.github.ceigt.geolocation.manager.ui.map
 
 import io.github.ceigt.geolocation.manager.ui.openExternalLink
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,6 +64,7 @@ fun MapScreen(
     val favorites by favoritesViewModel.favorites.collectAsStateWithLifecycle()
     val settingsViewModel: SettingsViewModel = viewModel()
     val mapSettings by settingsViewModel.mapSettings.collectAsStateWithLifecycle()
+    val mapRefresh by settingsViewModel.mapRefresh.collectAsStateWithLifecycle()
     val isPlaying = uiState.isPlaying
     val isFabClickable = uiState.isFabClickable
     val showAddToFavoritesDialog = uiState.addToFavoritesDialogState == DialogState.Visible
@@ -121,6 +128,7 @@ fun MapScreen(
                         amapWebKey = config.amap.webKey,
                         amapSecurityCode = config.amap.securityCode,
                         googleMapsApiKey = config.google,
+                        refreshVersion = mapRefresh,
                         onMapInteraction = {
                             dismissSearch()
                             showOptionsMenu = false
@@ -147,6 +155,7 @@ fun MapScreen(
                 )
                 MapTopControls(
                     query = uiState.placeSearchQuery,
+                    searchEnabled = uiState.searchEnabled,
                     isLoading = uiState.isPlaceSearchLoading,
                     results = uiState.placeSearchResults,
                     errorMessageRes = uiState.placeSearchErrorMessageRes,
@@ -193,74 +202,87 @@ fun MapScreen(
                             .padding(start = 18.dp, top = 72.dp, end = 18.dp)
                     )
                 }
-                if (uiState.placeSearchResults.isEmpty() && uiState.placeSearchErrorMessageRes == null) {
-                    MapLocationInfo(
-                        lastClickedLocation = uiState.lastClickedLocation,
-                        selectedLocationAddress = uiState.selectedLocationAddress,
-                        selectedLocationPoiTitle = uiState.selectedLocationPoiTitle,
-                        isAddressLoading = uiState.isSelectedLocationAddressLoading,
-                        addressMessageRes = uiState.selectedLocationAddressMessageRes,
-                        isPlaying = isPlaying,
-                        modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(start = 24.dp, end = 24.dp, bottom = 164.dp)
-                    )
-                }
-                if (!hasMapModal) {
-                uiState.hookStatus?.let { status ->
-                    Text(status, modifier = Modifier.align(Alignment.BottomCenter)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 154.dp)
-                        .background(Color.White.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
-                        .padding(6.dp), fontSize = 12.sp, color = Color(0xFF334155))
-                }
-                MapPlayButton(
-                    isPlaying = isPlaying,
-                    isStarting = uiState.isStarting,
-                    enabled = isFabClickable,
-                    onClick = {
-                        dismissSearch()
-                        mapViewModel.togglePlaying()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 30.dp)
-                )
-                MapTargetAppsButton(
-                    onClick = { showTargetAppsSheet = true },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 42.dp, bottom = 47.dp)
-                )
-                MapMyLocationButton(
-                    onClick = {
-                        dismissSearch()
-                        mapViewModel.triggerCenterMapEvent()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 42.dp, bottom = 47.dp)
-                )
-                }
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 159.dp),
-                    snackbar = { data ->
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = Color(0xEE173E4D),
-                            contentColor = Color.White,
-                            shadowElevation = 8.dp
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(top = 72.dp, bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Reserve room for the actions. On short screens only the text scrolls.
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState(), reverseScrolling = true),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (uiState.placeSearchResults.isEmpty() && uiState.placeSearchErrorMessageRes == null) {
+                            MapLocationInfo(
+                                lastClickedLocation = uiState.lastClickedLocation,
+                                selectedLocationAddress = uiState.selectedLocationAddress,
+                                selectedLocationPoiTitle = uiState.selectedLocationPoiTitle,
+                                isAddressLoading = uiState.isSelectedLocationAddressLoading,
+                                addressMessageRes = uiState.selectedLocationAddressMessageRes,
+                                isPlaying = isPlaying,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            )
+                        }
+                        if (!hasMapModal) {
+                            uiState.hookStatus?.let { status ->
+                                Text(status, modifier = Modifier.padding(horizontal = 16.dp)
+                                    .background(Color.White.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+                                    .padding(6.dp), fontSize = 12.sp, color = Color(0xFF334155))
+                            }
+                        }
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            snackbar = { data ->
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = Color(0xEE173E4D),
+                                    contentColor = Color.White,
+                                    shadowElevation = 8.dp
+                                ) {
+                                    Text(
+                                        text = data.visuals.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                                    )
+                                }
+                            }
+                        )
+                    }
+                    if (!hasMapModal) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = data.visuals.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                            MapTargetAppsButton(
+                                onClick = { showTargetAppsSheet = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                            MapPlayButton(
+                                isPlaying = isPlaying,
+                                isStarting = uiState.isStarting,
+                                enabled = isFabClickable,
+                                onClick = {
+                                    dismissSearch()
+                                    mapViewModel.togglePlaying()
+                                }
+                            )
+                            MapMyLocationButton(
+                                onClick = {
+                                    dismissSearch()
+                                    mapViewModel.triggerCenterMapEvent()
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
-                )
+                }
             }
         }
 

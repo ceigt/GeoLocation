@@ -1,19 +1,27 @@
 package io.github.ceigt.geolocation.manager.control
 
-import io.github.ceigt.geolocation.data.model.LastClickedLocation
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import io.github.ceigt.geolocation.data.KEY_ENABLE_BROADCAST_CONTROL
+import io.github.ceigt.geolocation.data.SHARED_PREFS_FILE
+import io.github.ceigt.geolocation.data.model.LastClickedLocation
 import io.github.ceigt.geolocation.manager.App
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import io.github.ceigt.geolocation.manager.SettingsWriter
 
 class ControlReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "ControlReceiver"
+
+        // Android can instantiate a receiver per delivery. Queue before leaving onReceive
+        // so independent IO dispatches cannot reorder a START followed by a STOP.
+        private val commands by lazy {
+            SettingsWriter { error ->
+                Log.e(TAG, "Control request failed: ${error.javaClass.simpleName}")
+            }
+        }
 
         internal fun setEnabled(context: Context, enabled: Boolean) {
             val component = android.content.ComponentName(context, ControlReceiver::class.java)
@@ -42,24 +50,24 @@ class ControlReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val preferences = context.getSharedPreferences(io.github.ceigt.geolocation.data.SHARED_PREFS_FILE, Context.MODE_PRIVATE)
-        if (!preferences.getBoolean(io.github.ceigt.geolocation.data.KEY_ENABLE_BROADCAST_CONTROL, false)) return
         val action = intent.action ?: return
+        if (action != ACTION_START && action != ACTION_STOP && action != ACTION_SET_LOCATION) return
         val app = context.applicationContext as? App ?: return
+        val preferences = app.getSharedPreferences(SHARED_PREFS_FILE, Context.MODE_PRIVATE)
+        fun enabled(): Boolean = try {
+            preferences.getBoolean(KEY_ENABLE_BROADCAST_CONTROL, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        if (!enabled()) return
         val pendingResult = goAsync()
 
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                when (action) {
-                    ACTION_START -> handleStart(intent, app)
-                    ACTION_STOP -> app.playback.setPlaying(false)
-                    ACTION_SET_LOCATION -> handleSetLocation(intent, app)
-                    else -> Log.w(TAG, "Unknown control action")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Control request failed: ${e.javaClass.simpleName}")
-            } finally {
-                pendingResult.finish()
+        commands.enqueueControl(::enabled, pendingResult::finish) {
+            when (action) {
+                ACTION_START -> handleStart(intent, app)
+                ACTION_STOP -> app.playback.setPlaying(false)
+                ACTION_SET_LOCATION -> handleSetLocation(intent, app)
+                else -> Unit
             }
         }
     }
@@ -94,5 +102,25 @@ class ControlReceiver : BroadcastReceiver() {
             return null
         }
         return LastClickedLocation(lat, lon)
+    }
+}
+
+/** Recheck opt-in at dequeue time and release every asynchronous broadcast exactly once. */
+internal fun SettingsWriter.enqueueControl(
+    enabled: () -> Boolean,
+    finish: () -> Unit,
+    command: suspend () -> Unit
+) {
+    var accepted = false
+    try {
+        accepted = enqueue {
+            try {
+                if (enabled()) command()
+            } finally {
+                finish()
+            }
+        }
+    } finally {
+        if (!accepted) finish()
     }
 }

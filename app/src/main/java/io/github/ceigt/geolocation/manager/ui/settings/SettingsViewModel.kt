@@ -217,6 +217,24 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     internal val mapSettings = preferencesRepository.maps.settings()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val _mapRefresh = MutableStateFlow(0L)
+    internal val mapRefresh = _mapRefresh.asStateFlow()
+
+    // Changed credentials already replace the WebView through its configuration key.
+    // Re-saving unchanged credentials explicitly retries a failed or stale page.
+    private fun saveCredentials(
+        provider: MapProvider,
+        unchanged: (io.github.ceigt.geolocation.data.repository.MapSettings) -> Boolean,
+        save: suspend () -> Unit
+    ) = enqueueSave {
+        val before = mapSettings.value
+        save()
+        if (before != null && before.provider == provider && provider !in before.unreadable &&
+            unchanged(before) && mapSettings.value?.provider == provider) {
+            _mapRefresh.update { it + 1 }
+        }
+    }
+
     // Setter methods for all preferences
     fun setUseAccuracy(value: Boolean) = _useAccuracyPreference.setValue(value)
     fun setAccuracy(value: Double) = _accuracyPreference.setValue(value)
@@ -237,14 +255,21 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setHideFakeLocationToast(value: Boolean) = _hideFakeLocationToastPreference.setValue(value)
     fun setEnableBroadcastControl(value: Boolean) = _enableBroadcastControlPreference.setValue(value)
     fun setLanguageTag(value: String) = _languageTagPreference.setValue(value)
-    fun setBaiduMapAk(value: String) = enqueueSave { preferencesRepository.maps.saveBaiduMapAk(value) }
+    fun setBaiduMapAk(value: String) =
+        saveCredentials(MapProvider.BAIDU, { it.baidu == value.trim() }) {
+            preferencesRepository.maps.saveBaiduMapAk(value)
+        }
     fun setMapProvider(value: MapProvider) = enqueueSave {
         preferencesRepository.maps.saveMapProvider(value)
     }
-    fun setAmapCredentials(key: String, code: String) = enqueueSave {
-        preferencesRepository.maps.saveAmapCredentials(key, code)
-    }
-    fun setGoogleMapsApiKey(value: String) = enqueueSave { preferencesRepository.maps.saveGoogleMapsApiKey(value) }
+    fun setAmapCredentials(key: String, code: String) =
+        saveCredentials(MapProvider.AMAP, { it.amap.webKey == key.trim() && it.amap.securityCode == code.trim() }) {
+            preferencesRepository.maps.saveAmapCredentials(key, code)
+        }
+    fun setGoogleMapsApiKey(value: String) =
+        saveCredentials(MapProvider.GOOGLE, { it.google == value.trim() }) {
+            preferencesRepository.maps.saveGoogleMapsApiKey(value)
+        }
 
     private val modeSelection = LatestSelection<LocationMode>(
         ::enqueueSave,

@@ -290,7 +290,7 @@ internal fun MapLocationInfo(
         !selectedLocationAddress.isNullOrBlank() -> selectedLocationAddress.toAddressLeafLabel()
         isAddressLoading -> stringResource(R.string.map_status_address_loading)
         addressMessageRes != null -> stringResource(addressMessageRes)
-        else -> stringResource(R.string.map_status_address_loading)
+        else -> stringResource(R.string.map_status_address_unavailable)
     }
     val address = selectedLocationAddress?.takeIf { it.isNotBlank() }
     val coordinates = lastClickedLocation?.let {
@@ -318,7 +318,7 @@ internal fun MapLocationInfo(
             Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFF69838D), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         coordinates?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8097A0), maxLines = 1)
+            Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8097A0), textAlign = TextAlign.Center)
         }
     }
 }

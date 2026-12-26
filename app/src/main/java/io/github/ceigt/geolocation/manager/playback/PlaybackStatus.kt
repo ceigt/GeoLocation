@@ -25,7 +25,7 @@ internal fun PlaybackSettings.status(
     syncFailed: Boolean,
     provider: RuntimeState
 ): PlaybackStatus {
-    val blocked = SystemHookSupport.blocked(sdk, system)
+    val blocked = hookStopPending || SystemHookSupport.blocked(sdk, system)
     val ready = if (mock) provider == RuntimeState.RUNNING else connected && !pending && !syncFailed
     val phase = when {
         !requested -> PlaybackPhase.IDLE
@@ -33,6 +33,7 @@ internal fun PlaybackSettings.status(
         else -> PlaybackPhase.RUNNING
     }
     val message = when {
+        hookStopPending -> R.string.hook_stop_unconfirmed
         stopPending && !mock -> R.string.stop_pending_sync
         blocked -> R.string.system_hooks_unsupported_version
         mock -> null

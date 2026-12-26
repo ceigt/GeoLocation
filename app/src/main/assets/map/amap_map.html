@@ -17,7 +17,7 @@
 <script>
 (() => {
     'use strict';
-    let map=null, selectedMarker=null, userMarker=null, geocoder=null, searchCity='';
+    let map=null, selectedMarker=null, userMarker=null, geocoder=null;
     __MAP_RUNTIME__
         const lngLat=(lat,lng)=>new AMap.LngLat(Number(lng),Number(lat));
     const positionOf=value=>({latitude:Number(value.getLat?value.getLat():value.lat),longitude:Number(value.getLng?value.getLng():value.lng)});
@@ -28,7 +28,7 @@
         setSelectedLocation(latitude,longitude){ withMap(()=>{ if(selectedMarker) map.remove(selectedMarker); selectedMarker=new AMap.Marker({position:lngLat(latitude,longitude),content:'<div class="pin"></div>',offset:new AMap.Pixel(-14,-28)}); map.add(selectedMarker); }); },
         clearSelectedLocation(){ withMap(()=>{ if(selectedMarker) map.remove(selectedMarker); selectedMarker=null; }); },
         showUserLocation(latitude,longitude){ withMap(()=>{ if(userMarker) map.remove(userMarker); userMarker=new AMap.Marker({position:lngLat(latitude,longitude),content:'<div class="user"></div>',offset:new AMap.Pixel(-13,-13)}); map.add(userMarker); }); },
-        search(requestId, query){
+        search(requestId, query, searchCity = ''){
             withMap(()=>{
                 const requestedQuery=String(query||'').trim();
                 if(!requestedQuery){ callAndroid('onSearchResults',requestId,requestedQuery,'[]',true); return; }
@@ -49,7 +49,6 @@
                     const regeocode=status==='complete'&&result?result.regeocode:null;
                     const component=regeocode&&regeocode.addressComponent?regeocode.addressComponent:{};
                     const city=Array.isArray(component.city)?component.province:(component.city||component.province||'');
-                    if(city) searchCity=city;
                     const pois=regeocode&&Array.isArray(regeocode.pois)?regeocode.pois:[];
                     const address=regeocode&&regeocode.formattedAddress?String(regeocode.formattedAddress):'';
                     callAndroid('onReverseGeocodeResult',requestId,Number(wgsLatitude),Number(wgsLongitude),JSON.stringify({address:address,poiTitle:pois[0]&&pois[0].name?pois[0].name:'',city:city}),Boolean(address));

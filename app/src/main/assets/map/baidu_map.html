@@ -27,7 +27,6 @@
         let selectedMarker = null;
         let userMarker = null;
         let geocoder = null;
-        let searchCity = '';
         __MAP_RUNTIME__
         const point = (latitude, longitude) => new BMap.Point(longitude, latitude);
 
@@ -91,7 +90,7 @@
                 });
             },
 
-            search(requestId, query) {
+            search(requestId, query, searchCity = '') {
                 withMap(() => {
                     const requestedQuery = String(query || '').trim();
                     if (!requestedQuery) {
@@ -148,7 +147,6 @@
                                 return;
                             }
                             const detail = result.addressComponents || {};
-                            if (detail.city) searchCity = detail.city;
                             const nearby = Array.isArray(result.surroundingPois)
                                 ? result.surroundingPois
                                 : [];

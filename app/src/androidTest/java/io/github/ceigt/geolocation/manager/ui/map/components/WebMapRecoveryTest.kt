@@ -75,6 +75,41 @@ class WebMapRecoveryTest {
         }
     }
 
+    @Test fun unavailableMapDoesNotStartSearchOrLeaveItPending() {
+        onActivity { activity ->
+            val model = MapViewModel(activity.application)
+            model.updatePlaceSearchQuery("test")
+            model.searchPlace()
+            assertFalse(model.uiState.value.searchEnabled)
+            assertFalse(model.uiState.value.isPlaceSearchLoading)
+            model.onMapEntered(MapProvider.AMAP)
+            model.updatePlaceSearchQuery("test")
+            model.searchPlace()
+            assertTrue(model.uiState.value.isPlaceSearchLoading)
+            model.onMapExited()
+            model.searchPlace()
+            assertFalse(model.uiState.value.isPlaceSearchLoading)
+        }
+    }
+
+    @Test fun sameCredentialsCanExplicitlyReload() {
+        val refresh = mutableStateOf(0L)
+        onActivity { activity ->
+            val model = MapViewModel(activity.application)
+            activity.setContent {
+                MapViewContainer(model, MapProvider.GOOGLE, "", "", "", "", refreshVersion = refresh.value)
+            }
+        }
+        awaitWebView()
+        lateinit var old: WebView
+        onActivity {
+            old = findWebView(it.window.decorView)!!
+            refresh.value++
+        }
+        awaitCondition { findWebView(it.window.decorView)?.let { view -> view !== old } == true }
+        onActivity { assertNull(old.parent) }
+    }
+
     @Test fun changingProviderReplacesTheDisplayedWebView() {
         val provider = mutableStateOf(MapProvider.GOOGLE)
         val credential = mutableStateOf("")

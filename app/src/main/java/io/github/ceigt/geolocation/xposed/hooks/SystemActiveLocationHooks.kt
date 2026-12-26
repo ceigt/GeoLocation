@@ -188,13 +188,12 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
                                     arrayOf(listenerType), ProviderListenerHandler(entry))
                             }
                             val result = chain.proceed(args)
-                            prepared?.let { entry -> handler.post { add(entry) } }
+                            prepared?.let { entry ->
+                                if (result == false) rollback(entry, previous) else handler.post { add(entry) }
+                            }
                             result
                         } catch (error: Throwable) {
-                            prepared?.let { entry ->
-                                val old = previous
-                                if (old == null) guarded.remove(entry.key, entry) else guarded.replace(entry.key, entry, old)
-                            }
+                            prepared?.let { rollback(it, previous) }
                             throw error
                         }
                     }
@@ -225,16 +224,14 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
                     val token = prepared?.token ?: chain.args.filterIsInstance<IInterface>().firstOrNull()?.asBinder()
                     registrationLocks.ordered(token) {
                         val previous = prepared?.let { guarded.put(it.key, it) }
-                        fun rollback() { prepared?.let { entry ->
-                            val old = previous
-                            if (old == null) guarded.remove(entry.key, entry) else guarded.replace(entry.key, entry, old)
-                        } }
                         try {
                             val result = chain.proceed() // retain native identity and permission validation
-                            if (result == false) rollback() else prepared?.let { entry -> handler.post { add(entry) } }
+                            prepared?.let { entry ->
+                                if (result == false) rollback(entry, previous) else handler.post { add(entry) }
+                            }
                             result
                         } catch (error: Throwable) {
-                            rollback()
+                            prepared?.let { rollback(it, previous) }
                             throw error
                         }
                     }
@@ -621,6 +618,11 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
         methodOf(type, "create", List::class.java).invoke(null, replacements)
     }.onFailure(::reportFailure).getOrNull()
 
+    private fun rollback(entry: Registration, previous: Registration?) {
+        rollbackRegistration(guarded, registrations, entry.key, entry, previous,
+            post = { handler.post(it) }, attach = ::add)
+    }
+
     private fun add(entry: Registration) {
         registrations[entry.key]?.takeIf { it !== entry }?.let { old ->
             runCatching { old.token.unlinkToDeath(old.death, 0) }
@@ -654,7 +656,11 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
 
     private fun finishNativeRequest(entry: Registration, now: Long) = registrationLocks.ordered(entry.token) {
         if (guarded[entry.key] !== entry || entry.gnss) return@ordered
-        try {
+        isolateHook({ error ->
+            // Retain the guard rather than reviving an exhausted native request on an unknown ROM.
+            entry.cleanupAfter = now + 60_000L
+            reportFailure(error)
+        }) {
             val lookup = methodOf(entry.service.javaClass, "getLocationProviderManager", String::class.java)
             val manager = lookup.invoke(entry.service, entry.provider)
             if (manager != null) {
@@ -663,18 +669,13 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
                 unregister.invoke(manager, entry.listener)
             }
             remove(entry.key, entry)
-        } catch (error: Exception) {
-            // Retain the guard rather than reviving an exhausted native request on an unknown ROM.
-            entry.cleanupAfter = now + 60_000L
-            reportFailure(error)
         }
     }
 
     private val tick = object : Runnable {
         override fun run() {
             nextTickAt = Long.MAX_VALUE
-            isolateHook(::reportFailure) {
-                val playing = active()
+            runCallbackTick(::active, ::reportFailure, { scheduleTickIfNeeded(playing = it) }) { playing ->
                 if (playing != previousActive) {
                     previousActive = playing
                     isolateHook(::reportFailure) {
@@ -708,15 +709,16 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
                     }
                 }
             }
-            scheduleTickIfNeeded()
         }
     }
 
-    private fun scheduleTickIfNeeded(force: Boolean = false) {
+    private fun scheduleTickIfNeeded(force: Boolean = false, playing: Boolean? = null) {
         if (!force && registrations.isEmpty()) return
         val now = SystemClock.elapsedRealtime()
-        val delay = if (force) 0L else if (previousActive || active()) 1_000L else {
-            val remaining = registrations.values.minOfOrNull { it.budget.remainingMillis(now) } ?: Long.MAX_VALUE
+        val delay = if (force) 0L else if (playing != false) 1_000L else {
+            val remaining = registrations.values.minOfOrNull {
+                cleanupRemaining(now, it.budget.remainingMillis(now), it.cleanupAfter)
+            } ?: Long.MAX_VALUE
             callbackDelay(false, remaining)
         }
         if (nextTickAt <= now + delay && !force) return
@@ -731,7 +733,7 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
     }
 
     private fun deliver(entry: Registration, now: Long) = synchronized(entry) {
-        if (!active() || !entry.budget.due(now) || guarded[entry.key] !== entry || now < entry.retryAfter) return@synchronized
+        if (!entry.budget.due(now) || guarded[entry.key] !== entry || now < entry.retryAfter) return@synchronized
         if (entry.initialFix.remaining(now) > 0L) return@synchronized
         isolateHook({ error ->
             if (!entry.token.isBinderAlive) remove(entry.key, entry)
@@ -741,6 +743,8 @@ internal class SystemActiveLocationHooks(private val module: XposedInterface, pr
             }
             reportFailure(error)
         }) {
+            // The first delivery may run from a delayed handler task outside the periodic tick.
+            if (!active()) return@isolateHook
             // Always provide a synthetic fix while simulation is active. When the real switch is
             // on, network identity guards intentionally remove Wi-Fi/cell positioning inputs;
             // waiting for a native fix in that state leaves indoor/vendor clients spinning.

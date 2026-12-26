@@ -157,6 +157,7 @@
     <string name="map_search_empty">请先输入地点名称。</string>
     <string name="map_search_no_results">没有找到匹配地点。</string>
     <string name="map_search_error">无法搜索地点，请检查网络后重试。</string>
+    <string name="hook_stop_unconfirmed">旧定位模式的停止请求尚未同步。请等模块重新连接后再启动。</string>
     <string name="stop_pending_sync">停止请求已保存，等待同步到模块。</string>
     <string name="stop_settings_synced">已同步停止配置。</string>
     <string name="mock_stop_requested">已请求停止模拟位置服务。</string>

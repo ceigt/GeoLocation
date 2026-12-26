@@ -18,3 +18,30 @@ internal class RequestSlot<T> {
 
 internal fun addressFresh(resolvedAt: Long?, now: Long) =
     resolvedAt != null && now - resolvedAt in 0L until 120_000L
+
+/** Only an accepted address may bias the next search. A stopped WebView can still reply. */
+internal class AddressRequests<T> {
+    private val slot = RequestSlot<T>()
+    var city: String = ""
+        private set
+
+    fun start(point: T): MapRequest<T> {
+        city = ""
+        return slot.start(point)
+    }
+
+    fun matches(id: Int, point: T) = slot.matches(id, point)
+
+    fun finish(id: Int, point: T, acceptedCity: String = ""): Boolean {
+        if (!slot.finish(id, point)) return false
+        city = acceptedCity.trim().take(128)
+        return true
+    }
+
+    fun cancelPending() = slot.clear()
+
+    fun clear() {
+        cancelPending()
+        city = ""
+    }
+}

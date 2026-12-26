@@ -158,6 +158,7 @@
     <string name="map_search_empty">Type a place name first.</string>
     <string name="map_search_no_results">No matching places found.</string>
     <string name="map_search_error">Couldn\'t search places. Check the network and try again.</string>
+    <string name="hook_stop_unconfirmed">Previous Hook stop is pending. Wait for the module to reconnect before starting again.</string>
     <string name="stop_pending_sync">Stop saved locally. Waiting to sync with the module.</string>
     <string name="stop_settings_synced">Stop settings synced.</string>
     <string name="mock_stop_requested">Provider stop requested.</string>

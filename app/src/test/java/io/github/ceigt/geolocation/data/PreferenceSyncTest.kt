@@ -129,4 +129,84 @@ class PreferenceSyncTest {
         }
         assertEquals(previous, prefs.all)
     }
+
+    @Test fun freshRemoteRecoversLocalSettingsWithoutCredentials() {
+        val local = MemoryPreferences()
+        val remote = MemoryPreferences()
+        local.edit().putString(KEY_LAST_CLICKED_LOCATION, "point")
+            .putString(KEY_APP_COORDINATE_SYSTEMS, "rules")
+            .putString(KEY_GOOGLE_MAPS_API_KEY, "local only").commit()
+        PreferenceSync.bind(local, remote)
+        for (prefs in listOf(local, remote)) {
+            assertEquals("point", prefs.getString(KEY_LAST_CLICKED_LOCATION, null))
+            assertEquals("rules", prefs.getString(KEY_APP_COORDINATE_SYSTEMS, null))
+            assertFalse(prefs.contains(PreferenceSync.PENDING))
+        }
+        assertFalse(remote.contains(KEY_GOOGLE_MAPS_API_KEY))
+    }
+
+    @Test fun remoteModeIsRestoredWithoutResumingPlayback() {
+        val local = MemoryPreferences()
+        val remote = MemoryPreferences()
+        remote.edit().putBoolean(KEY_ENABLE_MOCK_PROVIDER, true)
+            .putBoolean(KEY_IS_PLAYING, true).putString(KEY_LAST_CLICKED_LOCATION, "old").commit()
+        PreferenceSync.bind(local, remote)
+        for (prefs in listOf(local, remote)) {
+            assertTrue(prefs.getBoolean(KEY_ENABLE_MOCK_PROVIDER, false))
+            assertFalse(prefs.getBoolean(KEY_ENABLE_SYSTEM_HOOKS, true))
+            assertFalse(prefs.getBoolean(KEY_IS_PLAYING, true))
+            assertEquals("old", prefs.getString(KEY_LAST_CLICKED_LOCATION, null))
+        }
+    }
+
+    @Test fun partialMirrorKeepsLocalValuesAndFillsMissingKeysOnly() {
+        val local = MemoryPreferences()
+        val remote = MemoryPreferences()
+        local.edit().putLong(KEY_SPEED, 4L).putBoolean(KEY_ENABLE_SYSTEM_HOOKS, true).commit()
+        remote.edit().putLong(KEY_SPEED, 9L).putLong(KEY_ALTITUDE, 7L)
+            .putBoolean(KEY_ENABLE_MOCK_PROVIDER, true).commit()
+        repeat(2) { PreferenceSync.bind(local, remote) }
+        for (prefs in listOf(local, remote)) {
+            assertEquals(4L, prefs.getLong(KEY_SPEED, 0L))
+            assertEquals(7L, prefs.getLong(KEY_ALTITUDE, 0L))
+            assertTrue(prefs.getBoolean(KEY_ENABLE_SYSTEM_HOOKS, false))
+            assertFalse(prefs.getBoolean(KEY_ENABLE_MOCK_PROVIDER, true))
+        }
+    }
+
+    @Test fun failedLocalAcknowledgementCannotClearStopGuard() {
+        val local = MemoryPreferences()
+        val remote = MemoryPreferences()
+        local.edit().putBoolean(KEY_IS_PLAYING, true).commit()
+        PreferenceSync.edit(local, null) { putBoolean(KEY_IS_PLAYING, false) }
+        local.rejectWrites = true
+        local.updateMemoryOnFailure = true
+        assertThrows(IllegalStateException::class.java) { PreferenceSync.flush(local, remote) }
+        assertTrue(local.getBoolean(PreferenceSync.HOOK_STOP_PENDING, false))
+        assertTrue(local.contains(PreferenceSync.PENDING))
+        assertFalse(remote.contains(PreferenceSync.HOOK_STOP_PENDING))
+        local.rejectWrites = false
+        PreferenceSync.flush(local, remote)
+        assertFalse(local.contains(PreferenceSync.HOOK_STOP_PENDING))
+        assertFalse(local.contains(PreferenceSync.PENDING))
+    }
+
+    @Test fun cancelledUnsentStartDoesNotRequireAnLsposedConnection() {
+        val local = MemoryPreferences()
+        PreferenceSync.edit(local, null) { putBoolean(KEY_IS_PLAYING, true) }
+        PreferenceSync.edit(local, null) { putBoolean(KEY_IS_PLAYING, false) }
+        assertFalse(local.contains(PreferenceSync.HOOK_STOP_PENDING))
+    }
+
+    @Test fun attemptedRemoteStartRequiresStopEvenIfRemoteWriteReportedFailure() {
+        val local = MemoryPreferences()
+        val remote = MemoryPreferences()
+        PreferenceSync.edit(local, null) { putBoolean(KEY_IS_PLAYING, true) }
+        remote.rejectWrites = true
+        remote.updateMemoryOnFailure = true
+        assertThrows(IllegalStateException::class.java) { PreferenceSync.flush(local, remote) }
+        assertTrue(remote.getBoolean(KEY_IS_PLAYING, false))
+        PreferenceSync.edit(local, null) { putBoolean(KEY_IS_PLAYING, false) }
+        assertTrue(local.getBoolean(PreferenceSync.HOOK_STOP_PENDING, false))
+    }
 }

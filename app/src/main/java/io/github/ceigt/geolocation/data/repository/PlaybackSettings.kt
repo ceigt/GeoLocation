@@ -7,7 +7,8 @@ internal data class PlaybackSettings(
     val mock: Boolean,
     val system: Boolean,
     val pending: Boolean,
-    val stopPending: Boolean = false
+    val stopPending: Boolean = false,
+    val hookStopPending: Boolean = false
 ) {
     companion object {
         fun from(values: Map<String, *>) = PlaybackSettings(
@@ -16,7 +17,8 @@ internal data class PlaybackSettings(
             system = values[KEY_ENABLE_SYSTEM_HOOKS] as? Boolean ?: DEFAULT_ENABLE_SYSTEM_HOOKS,
             pending = (values[PreferenceSync.PENDING] as? Set<*>).orEmpty().isNotEmpty(),
             stopPending = values[KEY_IS_PLAYING] == false &&
-                (values[PreferenceSync.PENDING] as? Set<*>).orEmpty().contains(KEY_IS_PLAYING)
+                (values[PreferenceSync.PENDING] as? Set<*>).orEmpty().contains(KEY_IS_PLAYING),
+            hookStopPending = values[PreferenceSync.HOOK_STOP_PENDING] == true
         )
     }
 }

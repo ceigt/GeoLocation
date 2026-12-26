@@ -60,6 +60,7 @@ private val MapTopControlSurfaceColor = Color(0xF2FFFFFF)
 @Composable
 internal fun MapTopControls(
     query: String,
+    searchEnabled: Boolean,
     isLoading: Boolean,
     results: List<PlaceSearchResult>,
     errorMessageRes: Int?,
@@ -89,6 +90,7 @@ internal fun MapTopControls(
     Box(modifier = modifier.fillMaxWidth()) {
         MapSearchPanel(
             query = query,
+            searchEnabled = searchEnabled,
             isLoading = isLoading,
             results = results,
             errorMessageRes = errorMessageRes,
@@ -289,6 +291,7 @@ private fun MapMenuIcon(icon: MapMenuIcon, color: Color, modifier: Modifier = Mo
 @Composable
 private fun MapSearchPanel(
     query: String,
+    searchEnabled: Boolean,
     isLoading: Boolean,
     results: List<PlaceSearchResult>,
     errorMessageRes: Int?,
@@ -309,6 +312,7 @@ private fun MapSearchPanel(
     ) {
         OutlinedTextField(
             value = query,
+            enabled = searchEnabled,
             onValueChange = onQueryChange,
             modifier = searchFieldModifier
                 .height(58.dp)
@@ -350,7 +354,7 @@ private fun MapSearchPanel(
             )
         )
 
-        if (isSearchFocused && (results.isNotEmpty() || errorMessageRes != null)) {
+        if (searchEnabled && isSearchFocused && (results.isNotEmpty() || errorMessageRes != null)) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),

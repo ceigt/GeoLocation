@@ -121,4 +121,35 @@ class PlaybackCoordinatorTest {
         assertTrue(local.all.isEmpty())
         assertTrue(effects.isEmpty())
     }
+
+    @Test fun unconfirmedHookStopBlocksMapAndBroadcastStartsUntilAcknowledged() = runBlocking {
+        local.edit().putBoolean(KEY_IS_PLAYING, true).commit()
+        remote.edit().putBoolean(KEY_IS_PLAYING, true).commit()
+        remote.rejectWrites = true
+        playback.selectMode(LocationMode.MOCK_PROVIDER)
+        val state = repo.currentPlayback()
+        assertTrue(state.mock && state.hookStopPending && !state.requested)
+        val ui = state.status(36, false, false, RuntimeState.STOPPED)
+        assertTrue(ui.blocked)
+        assertEquals(io.github.ceigt.geolocation.R.string.hook_stop_unconfirmed, ui.message)
+        assertTrue(runCatching { playback.setPlaying(true) }.exceptionOrNull() is IllegalStateException)
+        val point = io.github.ceigt.geolocation.data.model.LastClickedLocation(1.0, 2.0)
+        assertTrue(runCatching { playback.applyControlPoint(point, null, true) }.exceptionOrNull() is IllegalStateException)
+        remote.rejectWrites = false
+        io.github.ceigt.geolocation.data.repository.PreferenceSync.bind(local, remote)
+        assertFalse(repo.currentPlayback().hookStopPending)
+        assertFalse(repo.currentPlayback().requested)
+        assertFalse(remote.getBoolean(KEY_IS_PLAYING, true))
+        assertEquals(listOf(false), effects)
+    }
+
+    @Test fun standaloneMockDoesNotWaitForHookSync() = runBlocking {
+        val offline = PreferencesRepository(local, { null })
+        val coordinator = PlaybackCoordinator(offline, 36) { effects.add(it) }
+        coordinator.selectMode(LocationMode.MOCK_PROVIDER)
+        coordinator.setPlaying(false)
+        val status = offline.currentPlayback().status(36, false, false, RuntimeState.STOPPED)
+        assertFalse(status.blocked)
+        assertNull(status.message)
+    }
 }

@@ -122,8 +122,8 @@ internal class WebMapController(val webView: WebView, private val callbacks: Web
         execute(MapCommand.DEVICE, "TraceMap.showUserLocation(${point.latitude},${point.longitude},$accuracy)")
     }
 
-    fun search(query: String, id: Int = 0) {
-        execute(MapCommand.SEARCH, "TraceMap.search($id,${JSONObject.quote(query)})")
+    fun search(query: String, id: Int = 0, city: String = "") {
+        execute(MapCommand.SEARCH, "TraceMap.search($id,${JSONObject.quote(query)},${JSONObject.quote(city)})")
     }
 
     fun reverseGeocode(wgs84: GeoPoint, display: GeoPoint, id: Int) {

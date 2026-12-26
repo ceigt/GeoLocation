@@ -122,13 +122,15 @@ internal fun parseReverseGeocodeResult(payload: String): ReverseGeocodeDisplay =
     val json = JSONObject(payload)
     ReverseGeocodeDisplay(
         address = json.optString("address").trim().takeIf(String::isNotEmpty),
-        poiTitle = json.optString("poiTitle").trim().takeIf(String::isNotEmpty)
+        poiTitle = json.optString("poiTitle").trim().takeIf(String::isNotEmpty),
+        city = json.optString("city")
     )
 }.getOrDefault(ReverseGeocodeDisplay(null, null))
 
 internal data class ReverseGeocodeDisplay(
     val address: String?,
-    val poiTitle: String?
+    val poiTitle: String?,
+    val city: String = ""
 )
 
 private const val MAX_BRIDGE_PAYLOAD_CHARS = 256_000
