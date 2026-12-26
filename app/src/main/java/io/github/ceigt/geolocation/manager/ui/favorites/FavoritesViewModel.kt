@@ -23,14 +23,14 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         viewModelScope.launch {
-            preferencesRepository.getFavoritesFlow().collectLatest { favorites ->
+            preferencesRepository.favorites.getFavoritesFlow().collectLatest { favorites ->
                 _favorites.value = favorites
             }
         }
     }
 
     fun removeFavorite(favorite: FavoriteLocation) {
-        write { preferencesRepository.removeFavorite(favorite) }
+        write { preferencesRepository.favorites.removeFavorite(favorite) }
     }
 
     fun selectFavorite(favorite: FavoriteLocation, onSaved: () -> Unit = {}) {

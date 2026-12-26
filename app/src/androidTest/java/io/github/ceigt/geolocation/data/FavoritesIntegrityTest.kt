@@ -25,7 +25,7 @@ class FavoritesIntegrityTest {
             prefs.edit().putString(KEY_FAVORITES, damaged).commit()
             for (add in listOf(true, false)) {
                 try {
-                    if (add) repository.addFavorite(favorite) else repository.removeFavorite(favorite)
+                    if (add) repository.favorites.addFavorite(favorite) else repository.favorites.removeFavorite(favorite)
                     fail("Damaged data must block destructive edits")
                 } catch (_: Exception) { }
                 assertEquals(damaged, prefs.getString(KEY_FAVORITES, null))

@@ -3,7 +3,6 @@ package io.github.ceigt.geolocation.manager.ui.map
 import io.github.ceigt.geolocation.data.geo.GeoPoint
 
 import android.app.Application
-import io.github.ceigt.geolocation.data.SystemHookSupport
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -57,7 +56,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val saveError = _saveError.asStateFlow()
     fun clearSaveError() { _saveError.value = false }
     private val writer = io.github.ceigt.geolocation.manager.ui.settings.SettingsWriter { error ->
-        pendingToggle.set(false)
         android.util.Log.e("MapViewModel", "Map save failed: ${error.javaClass.simpleName}")
         _saveError.value = true
     }
@@ -128,42 +126,27 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val reverseGeocodeRequests = Channel<GeoPoint>(Channel.CONFLATED)
     val reverseGeocodeEvent = reverseGeocodeRequests.receiveAsFlow()
 
+    private val _playbackNotice = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    val playbackNotice = _playbackNotice.asSharedFlow()
+
     init {
         viewModelScope.launch {
-            combine(preferencesRepository.getIsPlayingFlow(), preferencesRepository.getEnableMockProviderFlow(),
-                preferencesRepository.getPendingHookSettingsFlow(), App.serviceState, App.syncError
-            ) { requested, mock, pending, service, failed ->
-                when {
-                    mock -> null
-                    failed -> getApplication<Application>().getString(R.string.hook_status_sync_failed)
-                    service == null && (requested || pending) -> getApplication<Application>().getString(R.string.hook_status_waiting)
-                    pending -> getApplication<Application>().getString(R.string.hook_status_syncing)
-                    requested -> getApplication<Application>().getString(R.string.hook_status_unverified)
-                    else -> null
+            combine(
+                preferencesRepository.playbackSettings(), App.serviceState,
+                App.syncError, MockLocationService.state
+            ) { settings, service, failed, provider ->
+                settings.status(android.os.Build.VERSION.SDK_INT, service != null, failed, provider)
+            }.distinctUntilChanged().collect { status ->
+                val message = status.message?.let { getApplication<Application>().getString(it) }
+                _uiState.update {
+                    it.copy(
+                        hookStatus = message,
+                        systemBlocked = status.blocked,
+                        isPlaying = status.phase == PlaybackPhase.RUNNING,
+                        isStarting = status.phase == PlaybackPhase.WAITING,
+                        mockFailed = status.mockFailed
+                    )
                 }
-            }.combine(preferencesRepository.getEnableSystemHooksFlow()) { message, system ->
-                val blocked = SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, system)
-                blocked to (if (blocked) getApplication<Application>().getString(R.string.system_hooks_unsupported_version) else message)
-            }.collectLatest { (blocked, status) ->
-                _uiState.update { it.copy(hookStatus = status, systemBlocked = blocked) }
-            }
-        }
-        viewModelScope.launch {
-            // Load initial isPlaying state
-            combine(preferencesRepository.getIsPlayingFlow(),
-                preferencesRepository.getEnableMockProviderFlow(), MockLocationService.state,
-                App.serviceState, preferencesRepository.getPendingHookSettingsFlow()
-            ) { requested, mock, status, service, pending ->
-                val ready = if (mock) status == MockLocationService.Companion.RuntimeState.RUNNING
-                    else service != null && !pending
-                Triple(requested && ready, requested && !ready,
-                    mock && status == MockLocationService.Companion.RuntimeState.ERROR)
-            }.combine(preferencesRepository.getEnableSystemHooksFlow()) { state, system ->
-                if (SystemHookSupport.blocked(android.os.Build.VERSION.SDK_INT, system))
-                    Triple(false, state.first || state.second, state.third)
-                else state
-            }.collectLatest { (playing, starting, failed) ->
-                _uiState.update { it.copy(isPlaying = playing, isStarting = starting, mockFailed = failed) }
             }
         }
 
@@ -190,8 +173,17 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun togglePlaying() {
         if (!pendingToggle.compareAndSet(false, true)) return
         val accepted = writer.enqueue {
-            try { preferencesRepository.saveIsPlaying(!preferencesRepository.getIsPlaying()) }
-            finally { pendingToggle.set(false) }
+            try {
+                val start = !preferencesRepository.getIsPlaying()
+                preferencesRepository.saveIsPlaying(start)
+                if (!start || !preferencesRepository.getEnableMockProvider()) {
+                    _playbackNotice.tryEmit(
+                        if (start) R.string.simulation_request_submitted else R.string.toast_unset_fake_location
+                    )
+                }
+            } finally {
+                pendingToggle.set(false)
+            }
         }
         if (!accepted) pendingToggle.set(false)
     }
@@ -238,7 +230,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(savingFavorite = true, favoriteSaveFailed = false) }
         val accepted = writer.enqueue {
             try {
-                preferencesRepository.addFavorite(favoriteLocation)
+                preferencesRepository.favorites.addFavorite(favoriteLocation)
                 _uiState.update {
                     if (it.addToFavoritesState !== draft) it.copy(savingFavorite = false)
                     else it.copy(savingFavorite = false, addToFavoritesDialogState = DialogState.Hidden,

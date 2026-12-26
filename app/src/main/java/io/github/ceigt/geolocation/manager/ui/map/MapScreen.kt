@@ -23,7 +23,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +44,6 @@ import io.github.ceigt.geolocation.manager.ui.settings.LocationMode
 import io.github.ceigt.geolocation.manager.ui.settings.SettingsBottomSheet
 import io.github.ceigt.geolocation.manager.ui.settings.SettingsViewModel
 import io.github.ceigt.geolocation.manager.ui.targetapps.TargetAppsBottomSheet
-import kotlinx.coroutines.launch
 
 private const val PROJECT_URL = "https://github.com/ceigt/GeoLocation"
 
@@ -56,7 +54,6 @@ fun MapScreen(
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val uiState by mapViewModel.uiState.collectAsStateWithLifecycle()
     val xposedService by App.serviceState.collectAsStateWithLifecycle()
@@ -82,7 +79,11 @@ fun MapScreen(
         showAddToFavoritesDialog || showAboutDialog || showSponsorSheet || showTargetAppsSheet ||
             showSettingsSheet || uiState.showMapQuotaDialog || favoritePendingDeletion != null
     val fakeLocationSet = stringResource(R.string.toast_fake_location_set)
-    val fakeLocationUnset = stringResource(R.string.toast_unset_fake_location)
+    LaunchedEffect(mapViewModel, snackbarHostState) {
+        mapViewModel.playbackNotice.collect { message ->
+            snackbarHostState.showSnackbar(context.getString(message))
+        }
+    }
     LaunchedEffect(mapViewModel) {
         mapViewModel.saveError.collect { failed ->
             if (failed) {
@@ -222,13 +223,7 @@ fun MapScreen(
                     enabled = isFabClickable,
                     onClick = {
                         dismissSearch()
-                        val wasPlaying = uiState.isPlaying || uiState.isStarting
                         mapViewModel.togglePlaying()
-                        if (locationMode != LocationMode.MOCK_PROVIDER || wasPlaying) scope.launch {
-                            snackbarHostState.showSnackbar(
-                                if (!wasPlaying) context.getString(R.string.simulation_request_submitted) else fakeLocationUnset
-                            )
-                        }
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

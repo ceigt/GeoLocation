@@ -246,23 +246,23 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     private val _baiduMapAkPreference = Preference(
         DEFAULT_BAIDU_MAP_AK,
-        preferencesRepository.getBaiduMapAkFlow(),
-        preferencesRepository::saveBaiduMapAk,
+        preferencesRepository.maps.getBaiduMapAkFlow(),
+        preferencesRepository.maps::saveBaiduMapAk,
         viewModelScope
     )
     val baiduMapAk: StateFlow<String> = _baiduMapAkPreference.state
 
-    val mapProvider: StateFlow<MapProvider> = preferencesRepository.getMapProviderFlow()
+    val mapProvider: StateFlow<MapProvider> = preferencesRepository.maps.getMapProviderFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, MapProvider.BAIDU)
 
-    val amapCredentials = preferencesRepository.getAmapCredentialsFlow().stateIn(
+    val amapCredentials = preferencesRepository.maps.getAmapCredentialsFlow().stateIn(
         viewModelScope, SharingStarted.Eagerly, io.github.ceigt.geolocation.data.repository.AmapCredentials()
     )
 
     private val _googleMapsApiKeyPreference = Preference(
         DEFAULT_GOOGLE_MAPS_API_KEY,
-        preferencesRepository.getGoogleMapsApiKeyFlow(),
-        preferencesRepository::saveGoogleMapsApiKey,
+        preferencesRepository.maps.getGoogleMapsApiKeyFlow(),
+        preferencesRepository.maps::saveGoogleMapsApiKey,
         viewModelScope
     )
     val googleMapsApiKey: StateFlow<String> = _googleMapsApiKeyPreference.state
@@ -289,10 +289,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setLanguageTag(value: String) = _languageTagPreference.setValue(value)
     fun setBaiduMapAk(value: String) = _baiduMapAkPreference.setValue(value.trim())
     fun setMapProvider(value: MapProvider) = enqueueSave {
-        preferencesRepository.saveMapProvider(value)
+        preferencesRepository.maps.saveMapProvider(value)
     }
     fun setAmapCredentials(key: String, code: String) = enqueueSave {
-        preferencesRepository.saveAmapCredentials(key, code)
+        preferencesRepository.maps.saveAmapCredentials(key, code)
     }
     fun setGoogleMapsApiKey(value: String) = _googleMapsApiKeyPreference.setValue(value.trim())
 
